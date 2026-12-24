@@ -1,0 +1,9 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/components/player_seat.gd" id="1_seat"]
+
+[node name="PlayerSeat" type="PanelContainer"]
+custom_minimum_size = Vector2(200, 158)
+offset_right = 200.0
+offset_bottom = 158.0
+script = ExtResource("1_seat")

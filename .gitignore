@@ -1,0 +1,28 @@
+# Godot 4 import cache and editor state
+.godot/
+*.translation
+
+# Local export output and builds
+export/
+build/
+dist/
+*.exe
+*.pck
+*.zip
+*.tpz
+
+# Local secrets (never commit passwords / env files)
+.env
+*.secret
+*.key
+server.env
+deployment/secrets/
+
+# Python / tooling caches
+__pycache__/
+*.pyc
+.pytest_cache/
+*.log
+tmp/
+.DS_Store
+Thumbs.db

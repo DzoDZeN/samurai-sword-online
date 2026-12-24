@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 168" width="120" height="168">
+  <!-- Card back pattern: dark lacquer with red sun and gold seigaiha waves. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#22160f"/>
+      <stop offset="100%" stop-color="#100c0b"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="116" height="164" rx="10" fill="url(#bg)" stroke="#d8a84a" stroke-width="3"/>
+  <rect x="8" y="8" width="104" height="152" rx="7" fill="none" stroke="#d8a84a" stroke-opacity="0.45" stroke-width="1.4"/>
+  <g fill="none" stroke="#d8a84a" stroke-opacity="0.28" stroke-width="1.6">
+    <path d="M12 150 q 12 -12 24 0 t 24 0 t 24 0 t 24 0"/>
+    <path d="M12 138 q 12 -12 24 0 t 24 0 t 24 0 t 24 0"/>
+    <path d="M12 126 q 12 -12 24 0 t 24 0 t 24 0 t 24 0"/>
+    <path d="M12 30 q 12 12 24 0 t 24 0 t 24 0 t 24 0"/>
+    <path d="M12 42 q 12 12 24 0 t 24 0 t 24 0 t 24 0"/>
+    <path d="M12 54 q 12 12 24 0 t 24 0 t 24 0 t 24 0"/>
+  </g>
+  <circle cx="60" cy="84" r="30" fill="#b3261e" stroke="#f0c86a" stroke-width="2.5"/>
+  <circle cx="60" cy="84" r="22" fill="none" stroke="#f6dc96" stroke-opacity="0.5" stroke-width="1.4"/>
+  <g transform="translate(26 112) rotate(-42)">
+    <rect x="0" y="-3" width="30" height="6" rx="2" fill="#d8a84a"/>
+    <rect x="29" y="-7" width="4" height="14" rx="1.6" fill="#f6dc96"/>
+    <path d="M34 -3 Q 54 -6 70 -1 Q 54 3 34 3 Z" fill="#f3e6c8"/>
+  </g>
+  <circle cx="60" cy="84" r="5" fill="#15100f" stroke="#f0c86a" stroke-width="2"/>
+</svg>

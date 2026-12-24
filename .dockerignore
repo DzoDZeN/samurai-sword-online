@@ -1,0 +1,6 @@
+# Docker build context for deployment/docker/Dockerfile.
+# Only the two prebuilt server artifacts are needed in the image; everything
+# else (sources, assets, tests, docs, client export, secrets) is excluded.
+*
+!export/server/SamuraiSwordServer.x86_64
+!export/server/SamuraiSwordServer.pck

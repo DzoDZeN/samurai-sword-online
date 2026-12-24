@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="wbg" cx="50%" cy="38%" r="68%">
+      <stop offset="0%" stop-color="#3a2418"/>
+      <stop offset="100%" stop-color="#140d0b"/>
+    </radialGradient>
+    <linearGradient id="wring" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f0c86a"/>
+      <stop offset="55%" stop-color="#d8a84a"/>
+      <stop offset="100%" stop-color="#8a6220"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="32" r="29" fill="url(#wbg)" stroke="url(#wring)" stroke-width="2.8"/>
+  <circle cx="32" cy="32" r="24.4" fill="none" stroke="#d8a84a" stroke-width="1" stroke-opacity="0.5"/>
+  <circle cx="32" cy="19.5" r="4.4" fill="#e0543c"/>
+  <path d="M20.5 22.5 Q32 15.5 43.5 22.5" fill="none" stroke="#f0c86a" stroke-width="2" stroke-linecap="round" stroke-opacity="0.85"/>
+  <path d="M13.5 27.5 L21 49.5 L32 34.5 L43 49.5 L50.5 27.5" fill="none" stroke="url(#wring)" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M13.5 27.5 L21 49.5 L32 34.5 L43 49.5 L50.5 27.5" fill="none" stroke="#fff4d6" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.35"/>
+</svg>

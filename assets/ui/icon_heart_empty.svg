@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Empty resilience marker. -->
+  <path d="M16 28.5 C4.2 19.6 2.6 10.4 9.6 7.6 C12.8 6.4 15.2 8.2 16 10.6 C16.8 8.2 19.2 6.4 22.4 7.6 C29.4 10.4 27.8 19.6 16 28.5 Z" fill="#241a17" stroke="#6b584c" stroke-width="1.6" stroke-linejoin="round"/>
+</svg>

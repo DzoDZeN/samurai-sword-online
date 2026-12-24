@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Ronin crest: crescent moon over a wave. -->
+  <circle cx="32" cy="32" r="29" fill="#141a24" stroke="#d8a84a" stroke-width="2.5"/>
+  <path d="M41 13 A20 20 0 1 0 41 51 A15.5 15.5 0 1 1 41 13 Z" fill="#f3d488"/>
+  <path d="M14 44 q 6 -6 12 0 t 12 0 t 12 0" fill="none" stroke="#9fb8d8" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M18 50 q 5 -5 10 0 t 10 0 t 10 0" fill="none" stroke="#9fb8d8" stroke-opacity="0.6" stroke-width="2.2" stroke-linecap="round"/>
+</svg>

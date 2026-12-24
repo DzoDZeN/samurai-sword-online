@@ -1,0 +1,46 @@
+[Unit]
+Description=Samurai Sword Online dedicated server
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=samurai
+Group=samurai
+EnvironmentFile=-/etc/samurai-sword/server.env
+ExecStart=/opt/samurai-sword/bin/run_server.sh
+WorkingDirectory=/opt/samurai-sword/current
+StateDirectory=samurai-sword
+Environment=HOME=/var/lib/samurai-sword
+Environment=XDG_DATA_HOME=/var/lib/samurai-sword/.local/share
+Environment=XDG_CONFIG_HOME=/var/lib/samurai-sword/.config
+Environment=XDG_CACHE_HOME=/var/lib/samurai-sword/.cache
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+KillSignal=SIGTERM
+
+# Sandboxing: the server only needs to read its release files and bind one
+# unprivileged UDP port (default 24500). No root capabilities are required.
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+# Resource limits for a 1 vCPU / 1 GB RAM VPS.
+MemoryHigh=384M
+MemoryMax=512M
+TasksMax=64
+LimitNOFILE=1024
+
+[Install]
+WantedBy=multi-user.target

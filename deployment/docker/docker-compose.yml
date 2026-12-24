@@ -1,0 +1,54 @@
+# Docker / Compose deployment for Samurai Sword Online dedicated server.
+#
+# Usage (from the repository root):
+#   cp deployment/docker/.env.example deployment/docker/.env   # set password, port
+#   docker compose -f deployment/docker/docker-compose.yml up -d --build
+#   docker compose -f deployment/docker/docker-compose.yml logs -f
+#   docker compose -f deployment/docker/docker-compose.yml down
+#
+# Requires the prebuilt server export in export/server/ (build_server.ps1/.sh).
+# The host needs only Docker Engine + Compose; Godot is not required there.
+
+name: samurai-sword
+
+services:
+  server:
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile
+    image: samurai-sword-server:${SS_IMAGE_TAG:-latest}
+    container_name: samurai-sword-server
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    ports:
+      # Host UDP port -> container port 24500 (SS_PORT inside is fixed).
+      - "${SS_HOST_PORT:-24500}:24500/udp"
+    environment:
+      SS_PORT: "24500"
+      SS_INVITE_PASSWORD: "${SS_INVITE_PASSWORD:-}"
+      SS_GRACE_SECONDS: "${SS_GRACE_SECONDS:-120}"
+      SS_SEED: "${SS_SEED:-}"
+      SS_VERBOSE: "${SS_VERBOSE:-0}"
+      SS_JOIN_RATE_MAX: "${SS_JOIN_RATE_MAX:-5}"
+      SS_JOIN_RATE_WINDOW: "${SS_JOIN_RATE_WINDOW:-60}"
+      SS_JOIN_TIMEOUT: "${SS_JOIN_TIMEOUT:-10}"
+    # Hardening: read-only rootfs, no capabilities, no privilege escalation,
+    # non-root user from the image, memory/CPU/process limits for a 1 GB VPS.
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
