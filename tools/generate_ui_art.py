@@ -4,7 +4,7 @@
 Outputs:
   assets/ui/cards/<def_id>.svg        (19 card artworks, viewBox 240x138)
   assets/ui/characters/<char_id>.svg  (12 character medallions, viewBox 200x200)
-  assets/ui/winline_mark.svg          (64x64 original WINLINE corner seal)
+  assets/ui/winline_mark.svg          (240x72 WINLINE capsule logo)
 
 All drawings are our own stylised vector art (no third-party assets, no text).
 Run from the repository root:  python tools/generate_ui_art.py
@@ -874,28 +874,41 @@ def character_specs() -> dict:
 
 
 # =============================================================================
-# WINLINE corner mark (64 x 64, own stylised seal)
+# WINLINE capsule logo (240 x 72: dark capsule, orange rim, orange orb, italic wordmark)
 # =============================================================================
 
 def winline_svg() -> str:
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+    return '''<svg xmlns="http://www.w3.org/2000/svg" width="240" height="72" viewBox="0 0 240 72">
   <defs>
-    <radialGradient id="wbg" cx="50%" cy="38%" r="68%">
-      <stop offset="0%" stop-color="#3a2418"/>
-      <stop offset="100%" stop-color="#140d0b"/>
-    </radialGradient>
-    <linearGradient id="wring" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="{GOLD_LIGHT}"/>
-      <stop offset="55%" stop-color="{GOLD}"/>
-      <stop offset="100%" stop-color="#8a6220"/>
+    <linearGradient id="cap" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#17213d"/>
+      <stop offset="45%" stop-color="#0a1022"/>
+      <stop offset="100%" stop-color="#04060d"/>
     </linearGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffa53a"/>
+      <stop offset="100%" stop-color="#f26a0c"/>
+    </linearGradient>
+    <radialGradient id="orb" cx="38%" cy="32%" r="72%">
+      <stop offset="0%" stop-color="#ffc15c"/>
+      <stop offset="55%" stop-color="#ff8a1e"/>
+      <stop offset="100%" stop-color="#f05f05"/>
+    </radialGradient>
   </defs>
-  <circle cx="32" cy="32" r="29" fill="url(#wbg)" stroke="url(#wring)" stroke-width="2.8"/>
-  <circle cx="32" cy="32" r="24.4" fill="none" stroke="{GOLD}" stroke-width="1" stroke-opacity="0.5"/>
-  <circle cx="32" cy="19.5" r="4.4" fill="{RED_BRIGHT}"/>
-  <path d="M20.5 22.5 Q32 15.5 43.5 22.5" fill="none" stroke="{GOLD_LIGHT}" stroke-width="2" stroke-linecap="round" stroke-opacity="0.85"/>
-  <path d="M13.5 27.5 L21 49.5 L32 34.5 L43 49.5 L50.5 27.5" fill="none" stroke="url(#wring)" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M13.5 27.5 L21 49.5 L32 34.5 L43 49.5 L50.5 27.5" fill="none" stroke="#fff4d6" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.35"/>
+  <rect x="4" y="8" width="232" height="56" rx="28" fill="url(#cap)" stroke="url(#rim)" stroke-width="3.6"/>
+  <rect x="8.5" y="12" width="223" height="48" rx="24" fill="none" stroke="#ff9a2e" stroke-width="1" stroke-opacity="0.25"/>
+  <circle cx="210" cy="36" r="15.5" fill="url(#orb)"/>
+  <circle cx="210" cy="36" r="15.5" fill="none" stroke="#ffd08a" stroke-width="1.2" stroke-opacity="0.55"/>
+  <g transform="translate(6 0) skewX(-10)" fill="none" stroke="#ffffff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 25 L27 47 L36 31 L45 47 L52 25"/>
+    <path d="M61 25 L61 47"/>
+    <path d="M70 47 L70 25 L92 47 L92 25"/>
+    <path d="M102 25 L102 47 L118 47"/>
+    <path d="M127 25 L127 47"/>
+    <path d="M136 47 L136 25 L158 47 L158 25"/>
+    <path d="M184 25 L168 25 L168 47 L184 47"/>
+    <path d="M168 36 L181 36"/>
+  </g>
 </svg>
 '''
 

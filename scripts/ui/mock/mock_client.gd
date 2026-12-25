@@ -226,10 +226,10 @@ func play_card(card_uid: int, params: Dictionary = {}) -> void:
 	var target_id := UiTexts.i(params.get("target_id", 0), 0)
 
 	if def_id == "parry":
-		_reject("ACTION_NOT_ALLOWED", "Parry играется только в ответ на атаку или Боевой клич.")
+		_reject("ACTION_NOT_ALLOWED", "«Парирование» играется только в ответ на атаку или «Боевой клич».")
 		return
 	if def_id == "bushido" and _bushido_in_play():
-		_reject("ACTION_NOT_ALLOWED", "Bushido уже лежит перед одним из игроков.")
+		_reject("ACTION_NOT_ALLOWED", "«Бусидо» уже лежит в игре.")
 		return
 	if ctype == "weapon":
 		if int(me.get("weapons_played", 0)) >= int(me.get("weapons_limit", 1)):

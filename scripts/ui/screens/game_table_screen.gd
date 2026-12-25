@@ -16,9 +16,18 @@ const PendingPrompt = preload("res://scripts/ui/components/pending_prompt.gd")
 const HandView = preload("res://scripts/ui/components/hand_view.gd")
 const GameView = preload("res://scripts/ui/game_view.gd")
 const EventFormatter = preload("res://scripts/ui/event_formatter.gd")
+const SettingsDialog = preload("res://scripts/ui/components/settings_dialog.gd")
 
 const LOG_LIMIT := 40
 const HAND_LIMIT := 7
+# Card-play fly overlay (decorative only, never blocks input).
+const PLAY_ANIM_CARD_SIZE := Vector2(78, 112)
+const PLAY_ANIM_FLY_IN := 0.24
+const PLAY_ANIM_HOLD := 0.10
+const PLAY_ANIM_FLY_OUT := 0.26
+const PLAY_ANIM_STAGGER := 0.07
+const PLAY_ANIM_MAX := 4
+const PLAY_ANIM_EVENTS := ["card_played", "parry_played"]
 const MODE_IDLE := "idle"
 const MODE_TARGET := "target"
 const MODE_PENDING_CARD := "pending_card"
@@ -57,6 +66,8 @@ var _center_box: VBoxContainer = null
 var _log_box: VBoxContainer = null
 var _log_scroll: ScrollContainer = null
 var _log_empty: Label = null
+var _settings_dialog: Control = null
+var _fx_layer: Control = null
 
 # --- Latest state snapshot ---------------------------------------------------
 var _replica: Variant = null
@@ -105,8 +116,119 @@ func setup(ui_ref: Variant, client_ref: Variant, args: Dictionary = {}) -> void:
 				break
 
 
-func on_game_updated(_events: Array) -> void:
+func on_game_updated(events: Array) -> void:
+	_play_card_animations(events)
 	refresh_all()
+
+
+## Spawns short non-blocking fly animations for card_played / parry_played events.
+## Purely decorative: the real state update happens in refresh_all() right after.
+func _play_card_animations(events: Array) -> void:
+	if events.is_empty() or _fx_layer == null or not is_visible_in_tree():
+		return
+	if _fx_layer.get_child_count() >= PLAY_ANIM_MAX * 2:
+		return
+	var queued := 0
+	for raw in events:
+		if queued >= PLAY_ANIM_MAX:
+			break
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var ev: Dictionary = raw
+		var ev_type := UiTexts.s(ev.get("type", ""))
+		if not PLAY_ANIM_EVENTS.has(ev_type):
+			continue
+		var card_raw: Variant = ev.get("card", null)
+		if typeof(card_raw) != TYPE_DICTIONARY:
+			continue
+		var def_id := UiTexts.s((card_raw as Dictionary).get("def", ""))
+		if def_id == "":
+			continue
+		var actor_id := UiTexts.i(ev.get("player_id", -1), -1)
+		var accent := UiTheme.GOLD_LIGHT if ev_type == "parry_played" else Color.TRANSPARENT
+		_spawn_play_card_anim(def_id, actor_id, accent, queued)
+		queued += 1
+
+
+func _spawn_play_card_anim(def_id: String, actor_id: int, accent: Color, order: int) -> void:
+	var card := _make_play_anim_card(def_id, accent)
+	var origin_global := _actor_anchor_global(actor_id)
+	var focus_global := _focus_anchor_global()
+	var discard_global := _discard_card.get_global_rect().get_center() if _discard_card != null else focus_global
+	var screen_origin := get_global_rect().position
+	var half := PLAY_ANIM_CARD_SIZE * 0.5
+	card.position = origin_global - screen_origin - half
+	card.scale = Vector2(0.55, 0.55)
+	card.modulate = Color(1, 1, 1, 0)
+	_fx_layer.add_child(card)
+
+	var focus_pos := focus_global - screen_origin - half
+	var end_pos := discard_global - screen_origin - half
+	var tilt := deg_to_rad(-4.0 if order % 2 == 0 else 4.0)
+	var delay := float(order) * PLAY_ANIM_STAGGER
+	var tween := card.create_tween()
+	if delay > 0.0:
+		tween.tween_interval(delay)
+	tween.tween_property(card, "position", focus_pos, PLAY_ANIM_FLY_IN).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(card, "scale", Vector2.ONE, PLAY_ANIM_FLY_IN).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(card, "rotation", tilt, PLAY_ANIM_FLY_IN)
+	tween.parallel().tween_property(card, "modulate:a", 1.0, PLAY_ANIM_FLY_IN * 0.6)
+	tween.tween_interval(PLAY_ANIM_HOLD)
+	tween.tween_property(card, "position", end_pos, PLAY_ANIM_FLY_OUT).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	tween.parallel().tween_property(card, "scale", Vector2(0.5, 0.5), PLAY_ANIM_FLY_OUT).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	tween.parallel().tween_property(card, "rotation", 0.0, PLAY_ANIM_FLY_OUT)
+	tween.parallel().tween_property(card, "modulate:a", 0.0, PLAY_ANIM_FLY_OUT).set_delay(PLAY_ANIM_FLY_OUT * 0.45)
+	tween.tween_callback(card.queue_free)
+
+
+func _make_play_anim_card(def_id: String, accent: Color) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.custom_minimum_size = PLAY_ANIM_CARD_SIZE
+	card.size = PLAY_ANIM_CARD_SIZE
+	card.pivot_offset = PLAY_ANIM_CARD_SIZE * 0.5
+	var info := UiTexts.card(def_id)
+	var type_color := UiTheme.type_color(UiTexts.s(info.get("type", "action"), "action"))
+	var border := accent if accent.a > 0.0 else type_color
+	var sb := UiTheme.flat(Color(0.09, 0.07, 0.06, 0.96), border, 2, 8, 4, 4, 8)
+	sb.shadow_color = Color(0, 0, 0, 0.55)
+	card.add_theme_stylebox_override("panel", sb)
+
+	var box := UiKit.vbox(2)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(box)
+	var art := UiTheme.card_art(def_id)
+	if art != null:
+		var art_rect := TextureRect.new()
+		art_rect.texture = art
+		art_rect.custom_minimum_size = Vector2(0, 62)
+		art_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		art_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(art_rect)
+	var name_lbl := UiKit.label(UiTexts.card_name_ru(def_id), 12, UiTheme.CREAM, true, HORIZONTAL_ALIGNMENT_CENTER)
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	name_lbl.max_lines_visible = 2
+	box.add_child(name_lbl)
+	return card
+
+
+func _actor_anchor_global(actor_id: int) -> Vector2:
+	if actor_id == _my_id and _own_seat != null:
+		return _own_seat.get_global_rect().get_center()
+	if _opponents_box != null:
+		for child in _opponents_box.get_children():
+			if child is Control and int(child.get("player_id")) == actor_id:
+				return (child as Control).get_global_rect().get_center()
+		return _opponents_box.get_global_rect().get_center()
+	return get_global_rect().get_center()
+
+
+func _focus_anchor_global() -> Vector2:
+	if _center_box != null:
+		return _center_box.get_global_rect().get_center()
+	return get_global_rect().get_center()
 
 
 func on_action_rejected(_request_id: int, _code: String, _message: String) -> void:
@@ -141,6 +263,13 @@ func _build() -> void:
 	_build_opponents_area()
 	_build_table_area()
 	_build_bottom_area()
+
+	# Decorative overlay for card-play animations (must stay on top of the table).
+	_fx_layer = Control.new()
+	_fx_layer.name = "PlayFxLayer"
+	_fx_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fx_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_fx_layer)
 
 
 func _build_top_bar() -> void:
@@ -201,9 +330,15 @@ func _build_top_bar() -> void:
 	_top_conn_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(_top_conn_label)
 
+	var sound_btn := UiKit.button("Звук", "SmallButton", 68.0, 30.0)
+	sound_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sound_btn.tooltip_text = "Громкость и отключение звука"
+	sound_btn.pressed.connect(_on_sound_pressed)
+	row.add_child(sound_btn)
+
 	var menu_btn := UiKit.button("Меню", "SmallButton", 84.0, 30.0)
 	menu_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	menu_btn.tooltip_text = "Открыть меню партии (выход в главное меню)"
+	menu_btn.tooltip_text = "Выход в главное меню"
 	menu_btn.pressed.connect(_on_menu_pressed)
 	row.add_child(menu_btn)
 
@@ -319,8 +454,6 @@ func _build_table_area() -> void:
 	var log_head := UiKit.hbox(8)
 	log_head.add_child(UiTheme.make_icon("res://assets/ui/icon_ninja_star.svg", 14))
 	log_head.add_child(UiKit.label("Журнал событий", 15, UiTheme.GOLD_LIGHT, true))
-	log_head.add_child(UiKit.spacer(true))
-	log_head.add_child(UiKit.label("последние %d" % LOG_LIMIT, 11, UiTheme.MUTED))
 	log_root.add_child(log_head)
 	log_root.add_child(UiKit.divider(Color(0.85, 0.66, 0.29, 0.24), 1))
 
@@ -335,45 +468,34 @@ func _build_table_area() -> void:
 	_log_box.mouse_filter = Control.MOUSE_FILTER_PASS
 	_log_scroll.add_child(_log_box)
 
-	_log_empty = UiKit.wrap_label("События появятся здесь по ходу партии.", 12, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER)
+	_log_empty = UiKit.wrap_label("Пока пусто.", 12, UiTheme.MUTED, false, HORIZONTAL_ALIGNMENT_CENTER)
 	_log_empty.visible = false
 	log_root.add_child(_log_empty)
 
 
-## Small non-interactive WINLINE corner mark overlaid on the felt (top-right).
+## Non-interactive WINLINE logo capsule overlaid on the felt (top-right).
 func _build_winline_mark() -> Control:
 	var holder := Control.new()
 	holder.name = "WinlineMark"
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	var badge := PanelContainer.new()
-	badge.anchor_left = 1.0
-	badge.anchor_right = 1.0
-	badge.anchor_top = 0.0
-	badge.anchor_bottom = 0.0
-	badge.offset_left = -114.0
-	badge.offset_right = -8.0
-	badge.offset_top = 7.0
-	badge.offset_bottom = 35.0
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.tooltip_text = ""
-	badge.add_theme_stylebox_override("panel", UiTheme.flat(Color(0.035, 0.028, 0.024, 0.58), Color(0.85, 0.66, 0.29, 0.32), 1, 7, 7, 2, 0))
-	holder.add_child(badge)
-
-	var row := UiKit.hbox(5)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.add_child(row)
-
-	var icon := UiTheme.make_icon("res://assets/ui/winline_mark.svg", 19)
-	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(icon)
-
-	var lbl := UiKit.label("WINLINE", 11, Color(0.95, 0.82, 0.5, 0.85), true)
-	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(lbl)
+	var logo := TextureRect.new()
+	logo.name = "WinlineLogo"
+	logo.texture = UiTheme.texture("res://assets/ui/winline_mark.svg")
+	logo.anchor_left = 1.0
+	logo.anchor_right = 1.0
+	logo.anchor_top = 0.0
+	logo.anchor_bottom = 0.0
+	logo.offset_left = -128.0
+	logo.offset_right = -8.0
+	logo.offset_top = 6.0
+	logo.offset_bottom = 42.0
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	logo.tooltip_text = ""
+	holder.add_child(logo)
 	return holder
 
 
@@ -496,14 +618,14 @@ func _build_bottom_area() -> void:
 	_hint_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	actions.add_child(_hint_label)
 
-	_cancel_btn = UiKit.button("Отмена выбора (Esc)", "GhostButton", 0.0, 32.0)
+	_cancel_btn = UiKit.button("Отмена (Esc)", "GhostButton", 0.0, 32.0)
 	_cancel_btn.visible = false
 	_cancel_btn.pressed.connect(_on_cancel_pressed)
 	actions.add_child(_cancel_btn)
 
 	_ability_btn = UiKit.button("Способность Нобунаги", "", 0.0, 36.0)
 	_ability_btn.visible = false
-	_ability_btn.tooltip_text = "Сбросить 1 стойкость (не последнюю) и взять 1 карту из колоды."
+	_ability_btn.tooltip_text = "Сбросить 1 стойкость и взять карту."
 	_ability_btn.pressed.connect(_on_ability_pressed)
 	actions.add_child(_ability_btn)
 
@@ -877,10 +999,12 @@ func _refresh_top() -> void:
 	var active_offline := not active_player.is_empty() and not UiTexts.b(active_player.get("connected", true))
 	if _active_id == _my_id:
 		_top_active.text = "Ходит: %s (вы)" % active_name
-		_top_active.add_theme_color_override("font_color", UiTheme.GOLD_LIGHT)
 	else:
 		_top_active.text = "Ходит: %s" % active_name
-		_top_active.add_theme_color_override("font_color", UiTheme.ORANGE if active_offline else UiTheme.CREAM)
+	var active_color := UiTheme.ORANGE if active_offline else UiTheme.GOLD_LIGHT
+	if _active_id == _my_id and not active_offline:
+		active_color = UiTheme.GOLD_LIGHT
+	_top_active.add_theme_color_override("font_color", active_color)
 	_top_active.tooltip_text = _top_active.text
 
 	UiKit.clear_children(_top_phase_holder)
@@ -956,7 +1080,13 @@ func _refresh_own() -> void:
 		"waiting": _pending_mine(),
 	}
 	_own_seat.setup(self_p, opts)
-	_own_title.text = "ВАШЕ МЕСТО · %s" % UiTexts.s(self_p.get("name", "Вы"), "Вы")
+	var own_name := UiTexts.s(self_p.get("name", "Вы"), "Вы")
+	if _active_id == _my_id:
+		_own_title.text = "ВАШ ХОД · %s" % own_name
+		_own_title.add_theme_color_override("font_color", UiTheme.GOLD_LIGHT)
+	else:
+		_own_title.text = "ВАШЕ МЕСТО · %s" % own_name
+		_own_title.add_theme_color_override("font_color", UiTheme.GOLD)
 
 
 func _refresh_piles() -> void:
@@ -998,11 +1128,7 @@ func _refresh_center() -> void:
 		var sig := _compute_pending_sig()
 		if _pending_mine():
 			if _responded_sig == sig:
-				_center_box.add_child(_make_banner(
-					"Ответ отправлен",
-					"Ожидаем подтверждения сервера…",
-					UiTheme.GOLD_LIGHT
-				))
+				_center_box.add_child(_make_banner("Ответ отправлен", "Ожидаем сервер…", UiTheme.GOLD_LIGHT))
 			else:
 				var prompt := PendingPrompt.new()
 				var opts := _pending_options()
@@ -1015,12 +1141,15 @@ func _refresh_center() -> void:
 			var actor := _pending_actor()
 			var info := PendingPrompt.describe(_pending, _names)
 			var actor_name := UiTexts.s(_names.get(actor, "Игрок"), "Игрок")
-			var text := "%s\nСейчас отвечает %s — партия продолжится после его решения." % [UiTexts.s(info.get("text", "")), actor_name]
+			var pending_text := UiTexts.s(info.get("text", ""))
+			var text := "Отвечает: %s." % actor_name
+			if pending_text != "":
+				text = "%s\n%s" % [pending_text, text]
 			_center_box.add_child(_make_banner("%s ждёт ответа" % actor_name, text, UiTheme.ORANGE))
 		return
 
 	if _status == "finished":
-		_center_box.add_child(_make_banner("Партия завершена", "Подсчёт очков чести…", UiTheme.GOLD_LIGHT))
+		_center_box.add_child(_make_banner("Партия завершена", "Подсчёт очков…", UiTheme.GOLD_LIGHT))
 		return
 
 	if _is_my_discard_phase():
@@ -1028,11 +1157,11 @@ func _refresh_center() -> void:
 		if excess > 0:
 			_center_box.add_child(_make_banner(
 				"Фаза сброса",
-				"В руке %d карт — сбросьте ещё %d %s. Нажмите на карту в руке, чтобы сбросить её." % [ _hand_refs.size(), excess, EventFormatter.plural(excess, "карту", "карты", "карт") ],
+				"Сбросьте ещё %d %s — нажмите на карту в руке." % [excess, EventFormatter.plural(excess, "карту", "карты", "карт")],
 				UiTheme.ORANGE
 			))
 		else:
-			_center_box.add_child(_make_banner("Фаза сброса", "Передаём ход следующему игроку…", UiTheme.ORANGE))
+			_center_box.add_child(_make_banner("Фаза сброса", "Передаём ход…", UiTheme.ORANGE))
 		return
 
 	if _is_my_play_phase():
@@ -1041,10 +1170,10 @@ func _refresh_center() -> void:
 		else:
 			var extra := ""
 			if _weapons_depleted():
-				extra = "\nЛимит атак оружием в этом ходу исчерпан (%d из %d)." % [ UiTexts.i(_you.get("weapons_played", 0)), UiTexts.i(_you.get("weapons_limit", 1)) ]
+				extra = "\nАтаки оружием исчерпаны (%d из %d)." % [UiTexts.i(_you.get("weapons_played", 0)), UiTexts.i(_you.get("weapons_limit", 1))]
 			_center_box.add_child(_make_banner(
 				"Ваш ход",
-				"Выберите карту в руке, чтобы сыграть её, или завершите ход.%s" % extra,
+				"Выберите карту или завершите ход.%s" % extra,
 				UiTheme.GOLD_LIGHT
 			))
 		return
@@ -1054,15 +1183,11 @@ func _refresh_center() -> void:
 	var active_player: Dictionary = GameView.find_in(_players, _active_id)
 	var offline := not active_player.is_empty() and not UiTexts.b(active_player.get("connected", true))
 	if offline:
-		_center_box.add_child(_make_banner(
-			"%s не в сети" % active_name,
-			"Ожидаем переподключения игрока. Партия продолжится, когда он вернётся за стол.",
-			UiTheme.ORANGE
-		))
+		_center_box.add_child(_make_banner("%s не в сети" % active_name, "Ожидаем переподключения…", UiTheme.ORANGE))
 	elif _phase == "discard":
-		_center_box.add_child(_make_banner("Ход: %s" % active_name, "Игрок сбрасывает лишние карты из руки…", UiTheme.CREAM_DIM))
+		_center_box.add_child(_make_banner("Ход: %s" % active_name, "Сбрасывает лишние карты…", UiTheme.CREAM_DIM))
 	elif _phase == "play":
-		_center_box.add_child(_make_banner("Ход: %s" % active_name, "Ожидаем действие соперника…", UiTheme.CREAM_DIM))
+		_center_box.add_child(_make_banner("Ход: %s" % active_name, "Ожидаем действие…", UiTheme.CREAM_DIM))
 	else:
 		_center_box.add_child(_make_banner("Ход: %s" % active_name, "Фаза: %s…" % UiTexts.phase_name(_phase), UiTheme.CREAM_DIM))
 
@@ -1094,17 +1219,17 @@ func _target_text() -> String:
 	var def_id := UiTexts.s(ref.get("def", ""))
 	var info := UiTexts.card(def_id)
 	if UiTexts.s(info.get("type", "")) == "weapon":
-		return "Атака оружием. Нажмите на подсвеченную панель соперника. Сложность карты: %d, урон: %d. Esc — отмена." % [ UiTexts.i(info.get("difficulty", 0)), UiTexts.i(info.get("damage", 0)) ]
+		return "Нажмите на соперника. Сложность: %d, урон: %d. Esc — отмена." % [UiTexts.i(info.get("difficulty", 0)), UiTexts.i(info.get("damage", 0))]
 	match def_id:
 		"breathing":
-			return "Вы восстановите всю стойкость, а выбранный соперник возьмёт 1 карту из колоды. Нажмите на подсвеченную панель. Esc — отмена."
+			return "Нажмите на соперника: вы восстановите стойкость, он возьмёт карту."
 		"diversion":
-			return "Вы возьмёте случайную карту из руки выбранного соперника. Нажмите на подсвеченную панель. Esc — отмена."
+			return "Нажмите на соперника: заберёте случайную карту из его руки."
 		"geisha":
-			return "Выбранный соперник сбросит свойство перед собой или случайную карту из руки — выбор откроется после указания цели. Esc — отмена."
+			return "Нажмите на соперника: он сбросит свойство или случайную карту."
 		"bushido":
-			return "Выберите игрока (можно себя), перед которым положить Bushido. В игре может быть только один Bushido. Esc — отмена."
-	return "Нажмите на подсвеченную панель игрока. Esc — отмена."
+			return "Нажмите на игрока (можно себя), чтобы положить перед ним «Бусидо»."
+	return "Нажмите на игрока. Esc — отмена."
 
 
 func _refresh_hand() -> void:
@@ -1153,56 +1278,34 @@ func _refresh_hand() -> void:
 func _refresh_actions() -> void:
 	var hint := ""
 	var show_cancel := false
-	var cancel_text := "Отмена выбора (Esc)"
+	var cancel_text := "Отмена (Esc)"
 	var can_end := false
-	var end_tip := "Завершить фазу игры и передать ход."
+	var end_tip := "Завершить ход."
 	var ability_visible := _my_character() == "nobunaga"
 	var can_ability := false
-	var ability_tip := "Сбросить 1 стойкость (не последнюю) и взять 1 карту из колоды."
+	var ability_tip := "Сбросить 1 стойкость и взять карту."
 
-	if _my_id < 0 or _view.is_empty():
-		hint = "Ожидаем данные партии…"
-	elif _status == "finished":
-		hint = "Партия завершена."
-	elif _pending_mine():
-		var sig := _compute_pending_sig()
-		if _responded_sig == sig:
-			hint = "Ответ отправлен. Ожидаем подтверждение сервера…"
-		elif _mode == MODE_PENDING_CARD:
-			hint = "Выберите подходящую карту в руке — она будет использована для ответа."
-			show_cancel = true
-			cancel_text = "← Назад к вариантам"
-		else:
-			hint = "Требуется ваш ответ: выберите вариант в окне на столе."
-	elif not _pending.is_empty():
-		var actor := _pending_actor()
-		hint = "Сейчас отвечает %s. Дождитесь его решения — затем партия продолжится." % UiTexts.s(_names.get(actor, "игрок"), "игрок")
-	elif _is_my_discard_phase():
-		var excess := _discard_excess()
-		if excess > 0:
-			hint = "Сбросьте ещё %d %s — нажимайте на карты в руке. В конце хода в руке должно остаться не более %d карт." % [excess, EventFormatter.plural(excess, "карту", "карты", "карт"), HAND_LIMIT]
-		else:
-			hint = "Передаём ход…"
+	if _pending_mine() and _mode == MODE_PENDING_CARD and _responded_sig != _compute_pending_sig():
+		show_cancel = true
+		cancel_text = "← Назад"
 	elif _is_my_play_phase():
 		can_end = true
 		if _mode == MODE_TARGET:
-			hint = "Выберите цель на столе: нажмите на подсвеченную панель игрока. Esc или «Отмена» — вернуться к руке."
 			show_cancel = true
-		else:
-			hint = "Ваш ход. Разыграйте карту из руки (клик) или завершите ход. Parry играется только в ответ на атаку."
-			if _weapons_depleted():
-				hint += "\nАтаки оружием в этом ходу исчерпаны (%d из %d)." % [ UiTexts.i(_you.get("weapons_played", 0)), UiTexts.i(_you.get("weapons_limit", 1)) ]
 		if ability_visible:
 			if _my_resilience() >= 2:
 				can_ability = true
 			else:
-				ability_tip = "Недостаточно стойкости: способность доступна при стойкости 2 и выше (сейчас %d)." % _my_resilience()
-	else:
-		var active_name := UiTexts.s(_names.get(_active_id, "соперник"), "соперник")
-		hint = "Ходит %s. Карты руки откроются для действий в ваш ход." % active_name
+				ability_tip = "Нужна стойкость не ниже 2."
+	elif _is_my_discard_phase():
+		end_tip = "Сначала сбросьте лишние карты до 7."
+	elif not _pending.is_empty():
+		end_tip = "Ожидается ответ."
+	elif _active_id != _my_id:
+		end_tip = "Сейчас ход другого игрока."
 
 	if _lock:
-		hint = "Ожидаем ответ сервера…"
+		hint = "Ожидаем сервер…"
 		can_end = false
 		can_ability = false
 
@@ -1218,22 +1321,14 @@ func _refresh_actions() -> void:
 	_ability_btn.disabled = not can_ability
 	_ability_btn.tooltip_text = ability_tip
 	if ability_visible:
-		if can_ability:
-			_ability_btn.text = "Способность Нобунаги"
-		elif _is_my_play_phase() and _my_resilience() < 2:
+		if not can_ability and _is_my_play_phase() and _my_resilience() < 2:
 			_ability_btn.text = "Нобунага: стойкость < 2"
 		else:
 			_ability_btn.text = "Способность Нобунаги"
 
 	_end_btn.disabled = not can_end
-	if _is_my_discard_phase():
-		end_tip = "Сначала сбросьте лишние карты до 7 в руке — ход завершится автоматически."
-	elif not _pending.is_empty():
-		end_tip = "Нельзя завершить ход, пока ожидается ответ."
-	elif _active_id != _my_id:
-		end_tip = "Сейчас ход другого игрока."
-	elif _lock:
-		end_tip = "Ожидаем ответ сервера…"
+	if _lock:
+		end_tip = "Ожидаем сервер…"
 	_end_btn.tooltip_text = end_tip
 	_hint_label.text = hint
 
@@ -1356,9 +1451,9 @@ func _explain_unplayable(def_id: String) -> void:
 	var text := "Эту карту сейчас нельзя сыграть."
 	var ctype := UiTexts.card_type(def_id)
 	if def_id == "parry":
-		text = "Parry нельзя играть в свой ход — только в ответ на атаку или Боевой клич."
+		text = "«Парирование» нельзя играть в свой ход — только в ответ на атаку или «Боевой клич»."
 	elif def_id == "bushido" and _bushido_in_play():
-		text = "Bushido уже лежит перед одним из игроков — второй играть нельзя."
+		text = "«Бусидо» уже лежит в игре."
 	elif ctype == "weapon":
 		if _weapons_depleted():
 			text = "Лимит атак оружием в этом ходу исчерпан (%d из %d)." % [ UiTexts.i(_you.get("weapons_played", 0)), UiTexts.i(_you.get("weapons_limit", 1)) ]
@@ -1415,14 +1510,14 @@ func _open_geisha_choice(target_id: int, card_uid: int) -> void:
 	if UiTexts.i(target.get("hand_count", 0)) > 0:
 		options.append({
 			"text": "Случайная карта из руки",
-			"hint": "Соперник сбросит случайную карту из руки — какую именно, решит сервер.",
+			"hint": "Какую именно — решит сервер.",
 			"value": {"mode": "hand"},
 		})
 	if options.is_empty():
 		_cancel_mode()
 		return
 	var target_name := UiTexts.s(target.get("name", "соперник"), "соперник")
-	var text := "«Гейша»: выберите, что сбросит %s — карту свойства перед ним или случайную карту из руки." % target_name
+	var text := "Что сбросит %s?" % target_name
 	ui.modal_choice("Гейша", text, options, func(choice: Variant) -> void: _on_geisha_choice(card_uid, target_id, choice), "Отмена")
 
 
@@ -1503,13 +1598,27 @@ func _on_ability_pressed() -> void:
 	refresh_all()
 
 
+func _on_sound_pressed() -> void:
+	if _settings_dialog == null:
+		_settings_dialog = SettingsDialog.new()
+		_settings_dialog.name = "SettingsDialog"
+		_settings_dialog.connect("preview_requested", _on_settings_preview)
+		add_child(_settings_dialog)
+	_settings_dialog.call("open")
+
+
+func _on_settings_preview(snd_name: String) -> void:
+	if ui != null and ui.has_method("play_ui_sound"):
+		ui.call("play_ui_sound", snd_name)
+
+
 func _on_menu_pressed() -> void:
 	if ui == null:
 		return
 	ui.modal_confirm(
 		"Покинуть партию?",
-		"Вы выйдете из-за стола и вернётесь в главное меню. Партия будет прервана для всех игроков.",
-		"Покинуть партию",
+		"Вы вернётесь в главное меню. Партия прервётся для всех.",
+		"Покинуть",
 		_do_leave,
 		"Остаться"
 	)

@@ -7,28 +7,28 @@ const UiTexts = preload("res://scripts/ui/ui_texts.gd")
 const UiKit = preload("res://scripts/ui/ui_kit.gd")
 const Backdrop = preload("res://scripts/ui/components/backdrop.gd")
 const SettingsDialog = preload("res://scripts/ui/components/settings_dialog.gd")
+const ReferenceContent = preload("res://scripts/ui/components/reference_content.gd")
 
-const RULES_TEXT := """Цель игры — набрать больше всех очков чести (Победа Чести) или остаться единственным игроком со стойкостью больше нуля (Победа Мастера Меча).
+const RULES_TEXT := """Цель игры — набрать больше всех очков чести (Победа Чести) или остаться единственным игроком со стойкостью больше нуля (Победа Мастера Меча). Играют от 3 до 7 человек.
 
-Роли: Сёгун (роль открыта), Самураи, Ниндзя и Ронин. Сёгун и Самураи — одна команда, все Ниндзя — вторая, Ронин играет сам за себя. Роли остальных игроков раскрываются только в конце партии.
+Роли: Сёгун (роль открыта), Самураи, Ниндзя и Ронин. Сёгун и Самураи — одна команда, все Ниндзя — вторая, Ронин играет сам за себя. Роли остальных игроков раскрываются только в конце партии. Первым ходит Сёгун, далее — по часовой стрелке.
 
-Ход игрока: Восстановление → Добор 2 карт → Игра карт → Сброс лишних карт до 7 в руке.
+Ход игрока: Восстановление (если стойкость 0 — восстановить до значения персонажа) → Добор 2 карт → Игра карт → Сброс лишних карт до 7 в руке.
 • Оружие (красный угол): атака другого игрока, не более 1 за ход. Сложность — число мест между вами (беззащитные не считаются) плюс «Броня» цели. Цель может ответить «Парированием».
 • Действия (жёлтый угол): эффект сразу, затем карта в сброс.
 • Свойства (синий угол): остаются перед игроком и действуют постоянно.
 
-Беззащитный игрок (0 стойкости или пустая рука) не может быть целью Оружия, «Боевого клича» и «Дзюдзюцу».
-Побеждённый игрок отдаёт победителю 1 честь и восстанавливает стойкость в начале своего следующего хода.
-Когда колода заканчивается, сброс перемешивается, а каждый игрок теряет 1 честь.
-Если игрок победил своего союзника по команде, команда получает штраф −3 (Deadly Strike).
-
-Подробные правила — в docs/game-rules.md."""
+Беззащитный игрок (0 стойкости или пустая рука) не может быть целью Оружия, «Боевого клича» и «Дзюдзюцу» и не учитывается при подсчёте сложности атаки.
+Обескровленный игрок (стойкость 0) побеждён: он отдаёт победителю 1 честь и восстанавливает стойкость в начале своего следующего хода.
+Когда колода добора заканчивается, сброс перемешивается в новую колоду, а каждый игрок теряет 1 честь.
+Партия немедленно заканчивается, если у кого-то не осталось очков чести (Победа Чести) или только один игрок сохранил стойкость больше нуля (Победа Мастера Меча).
+В конце партии очки чести умножаются на множитель роли, бонус «Даймё» прибавляется без умножения (см. «Персонажи и множители»).
+Если игрок победил своего союзника по команде, команда получает штраф −3 (Смертельный удар)."""
 
 var ui = null
 var client = null
 var _settings_dialog: Control = null
 var _emblem: TextureRect = null
-var _emblem_tween: Tween = null
 var _play_button: Button = null
 var _mock_state: String = ""
 
@@ -46,9 +46,11 @@ func setup(ui_ref: Variant, client_ref: Variant, args: Dictionary = {}) -> void:
 
 
 func on_shown() -> void:
-	# Preview helper: --ui-mock=menu --ui-mock-state=rules|settings opens the dialog.
+	# Preview helper: --ui-mock=menu --ui-mock-state=rules|reference|settings opens the dialog.
 	if _mock_state == "rules":
 		call_deferred("_on_rules_pressed")
+	elif _mock_state == "reference" or _mock_state == "characters":
+		call_deferred("_on_reference_pressed")
 	elif _mock_state == "settings":
 		call_deferred("_on_settings_pressed")
 
@@ -104,31 +106,28 @@ func _build() -> void:
 	var divider_box := UiKit.hbox(0)
 	divider_box.add_child(UiKit.ornament_divider(430.0))
 	left.add_child(divider_box)
-	left.add_child(UiKit.spacer(false, false, Vector2(0, 10)))
-
-	var subtitle := UiKit.wrap_label("Тайные роли, честь и стойкость, поединки на катанах. Одна комната, 3–7 игроков, партия до последнего удара.", 16, UiTheme.CREAM_DIM)
-	subtitle.custom_minimum_size.x = 520
-	subtitle.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	left.add_child(subtitle)
 	left.add_child(UiKit.spacer(false, false, Vector2(0, 22)))
 
-	var buttons := UiKit.vbox(12)
+	var buttons := UiKit.vbox(9)
 	buttons.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_play_button = UiKit.button("Играть", "NavButton", 340.0, 58.0)
-	_play_button.add_theme_stylebox_override("normal", UiTheme.flat(Color(0.48, 0.13, 0.10, 0.94), UiTheme.GOLD, 2, 10, 26, 12))
-	_play_button.add_theme_stylebox_override("hover", UiTheme.flat(UiTheme.RED, UiTheme.GOLD_LIGHT, 2, 10, 26, 12))
-	_play_button.add_theme_stylebox_override("pressed", UiTheme.flat(UiTheme.RED_DARK, UiTheme.GOLD, 2, 10, 26, 12))
+	_play_button = UiKit.button("Играть", "NavButton", 340.0, 52.0)
+	_play_button.add_theme_stylebox_override("normal", UiTheme.flat(Color(0.48, 0.13, 0.10, 0.94), UiTheme.GOLD, 2, 10, 26, 10))
+	_play_button.add_theme_stylebox_override("hover", UiTheme.flat(UiTheme.RED, UiTheme.GOLD_LIGHT, 2, 10, 26, 10))
+	_play_button.add_theme_stylebox_override("pressed", UiTheme.flat(UiTheme.RED_DARK, UiTheme.GOLD, 2, 10, 26, 10))
 	_play_button.pressed.connect(_on_play_pressed)
 	buttons.add_child(_play_button)
-	var settings_btn := UiKit.button("Настройки", "NavButton", 340.0, 54.0)
+	var settings_btn := UiKit.button("Настройки", "NavButton", 340.0, 48.0)
 	settings_btn.pressed.connect(_on_settings_pressed)
 	buttons.add_child(settings_btn)
-	var rules_btn := UiKit.button("Правила игры", "NavButton", 340.0, 54.0)
+	var rules_btn := UiKit.button("Правила игры", "NavButton", 340.0, 48.0)
 	rules_btn.pressed.connect(_on_rules_pressed)
 	buttons.add_child(rules_btn)
-	var quit_btn := UiKit.button("Выход", "NavButton", 340.0, 54.0)
-	quit_btn.add_theme_stylebox_override("normal", UiTheme.flat(Color(0.09, 0.07, 0.06, 0.82), Color(0.85, 0.66, 0.29, 0.3), 1, 10, 26, 12))
-	quit_btn.add_theme_stylebox_override("hover", UiTheme.flat(Color(0.3, 0.1, 0.09, 0.94), UiTheme.RED_BRIGHT, 2, 10, 26, 12))
+	var reference_btn := UiKit.button("Персонажи и множители", "NavButton", 340.0, 48.0)
+	reference_btn.pressed.connect(_on_reference_pressed)
+	buttons.add_child(reference_btn)
+	var quit_btn := UiKit.button("Выход", "NavButton", 340.0, 48.0)
+	quit_btn.add_theme_stylebox_override("normal", UiTheme.flat(Color(0.09, 0.07, 0.06, 0.82), Color(0.85, 0.66, 0.29, 0.3), 1, 10, 26, 10))
+	quit_btn.add_theme_stylebox_override("hover", UiTheme.flat(Color(0.3, 0.1, 0.09, 0.94), UiTheme.RED_BRIGHT, 2, 10, 26, 10))
 	quit_btn.pressed.connect(_on_quit_pressed)
 	buttons.add_child(quit_btn)
 	left.add_child(buttons)
@@ -138,10 +137,6 @@ func _build() -> void:
 	var footer := UiKit.hbox(10)
 	var version_lbl := UiKit.label("Версия 0.2.0", 13, UiTheme.GOLD, true)
 	footer.add_child(version_lbl)
-	footer.add_child(UiKit.label("·", 13, UiTheme.MUTED))
-	var note_lbl := UiKit.wrap_label("Samurai Sword — настольная игра Эмилиано Шарра (dV Giochi). Неофициальная онлайн-адаптация для друзей.", 12, UiTheme.MUTED)
-	note_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	footer.add_child(note_lbl)
 	left.add_child(footer)
 
 	# --- Right column: emblem ---
@@ -164,22 +159,17 @@ func _build() -> void:
 	_emblem.offset_right = 20
 	_emblem.offset_bottom = 20
 	emblem_holder.add_child(_emblem)
-	emblem_holder.resized.connect(_update_emblem_pivot)
-	_update_emblem_pivot()
-	# Subtle breathing of the emblem (decorative only).
-	_emblem_tween = _emblem.create_tween().set_loops()
-	_emblem_tween.tween_property(_emblem, "scale", Vector2(1.018, 1.018), 3.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_emblem_tween.tween_property(_emblem, "scale", Vector2.ONE, 3.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 	# Settings overlay (hidden until requested).
 	_settings_dialog = SettingsDialog.new()
 	_settings_dialog.name = "SettingsDialog"
+	_settings_dialog.connect("preview_requested", _on_settings_preview)
 	add_child(_settings_dialog)
 
 
-func _update_emblem_pivot() -> void:
-	if _emblem != null:
-		_emblem.pivot_offset = _emblem.size * 0.5
+func _on_settings_preview(snd_name: String) -> void:
+	if ui != null and ui.has_method("play_ui_sound"):
+		ui.call("play_ui_sound", snd_name)
 
 
 func _on_play_pressed() -> void:
@@ -195,6 +185,14 @@ func _on_settings_pressed() -> void:
 func _on_rules_pressed() -> void:
 	if ui != null:
 		ui.modal_info("Правила игры", RULES_TEXT, "Понятно")
+
+
+func _on_reference_pressed() -> void:
+	if ui == null or not ui.has_method("modal_custom"):
+		return
+	ui.call("modal_custom", "Персонажи и множители", ReferenceContent.build(), [
+		{"text": "Понятно", "variation": "PrimaryButton", "value": "ok", "role": "cancel", "default": true},
+	], Callable(), 860.0)
 
 
 func _on_quit_pressed() -> void:

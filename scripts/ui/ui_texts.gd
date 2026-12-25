@@ -90,8 +90,8 @@ const FACE_TEXTS := {
 const SHORT_PROPERTY_NAMES := {
 	"armor": "Броня",
 	"focus": "Фокус",
-	"fast_draw": "Fast Draw",
-	"bushido": "Bushido",
+	"fast_draw": "Выхватывание",
+	"bushido": "Бусидо",
 }
 
 const FALLBACK_CHARACTERS := {
@@ -110,16 +110,14 @@ const FALLBACK_CHARACTERS := {
 }
 
 const JOIN_ERROR_HINTS := {
-	"PASSWORD_REQUIRED": "Введите пароль сервера в поле «Пароль» и попробуйте снова.",
-	"PASSWORD_INCORRECT": "Проверьте пароль: он чувствителен к регистру.",
-	"GAME_IN_PROGRESS": "Новые игроки смогут войти после окончания партии. Если вы уже были в этой партии — переподключение восстановит ваше место.",
-	"NAME_TAKEN": "Выберите другое имя — оно должно быть уникальным на сервере.",
-	"NAME_INVALID": "Имя должно содержать от 2 до 20 символов без управляющих символов.",
-	"SERVER_FULL": "Подождите, пока кто-нибудь выйдет из лобби, и попробуйте снова.",
-	"RATE_LIMITED": "Подождите около минуты и повторите подключение.",
-	"RESUME_FAILED": "Не удалось восстановить прежнее место. Попробуйте войти заново с тем же именем.",
-	"PROTOCOL_MISMATCH": "Обновите игру до актуальной версии.",
-	"SERVER_SHUTTING_DOWN": "Сервер скоро снова будет доступен — попробуйте чуть позже.",
+	"PASSWORD_REQUIRED": "Введите пароль в поле «Пароль».",
+	"PASSWORD_INCORRECT": "Проверьте пароль: важен регистр.",
+	"GAME_IN_PROGRESS": "Если вы уже были в партии — переподключение вернёт ваше место.",
+	"NAME_TAKEN": "Выберите другое имя.",
+	"SERVER_FULL": "Подождите, пока кто-нибудь выйдет из лобби.",
+	"RATE_LIMITED": "Подождите около минуты.",
+	"RESUME_FAILED": "Войдите заново с тем же именем.",
+	"SERVER_SHUTTING_DOWN": "Попробуйте чуть позже.",
 }
 
 
@@ -203,7 +201,7 @@ static func card_face_text(def_id: String) -> String:
 static func card_tooltip(def_id: String) -> String:
 	var info := card(def_id)
 	var lines: Array[String] = []
-	lines.append("%s (%s)" % [s(info.get("name_ru", def_id)), s(info.get("name", def_id))])
+	lines.append(s(info.get("name_ru", def_id)))
 	var card_type_id := s(info.get("type", "action"))
 	lines.append("Тип: %s" % type_name(card_type_id))
 	if card_type_id == "weapon":
@@ -232,10 +230,7 @@ static func property_chip_name(def_id: String) -> String:
 	if SHORT_PROPERTY_NAMES.has(def_id):
 		return SHORT_PROPERTY_NAMES[def_id]
 	var info := card(def_id)
-	var ru := s(info.get("name_ru", def_id), def_id)
-	if ru.length() > 13:
-		return s(info.get("name", def_id), def_id)
-	return ru
+	return s(info.get("name_ru", def_id), def_id)
 
 
 ## Hand display order: 0 = blue properties, 1 = red attacks (weapons),
@@ -318,7 +313,7 @@ static func character_name_en(char_id: String) -> String:
 static func character_tooltip(char_id: String) -> String:
 	var info := character(char_id)
 	var text := s(info.get("text_ru", ""))
-	return "%s (%s) · Стойкость %d\n%s" % [s(info.get("name_ru", char_id)), s(info.get("name", char_id)), i(info.get("resilience", 4), 4), text]
+	return "%s · Стойкость %d\n%s" % [s(info.get("name_ru", char_id)), i(info.get("resilience", 4), 4), text]
 
 
 static func role_name(role: String) -> String:

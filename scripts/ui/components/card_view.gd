@@ -1,5 +1,5 @@
 extends Control
-## Hand card widget: type colour, original art, Russian/English name, weapon numbers,
+## Hand card widget: type colour, original art, Russian name, weapon numbers,
 ## short text, hover raise and selection glow. Purely presentational: emits clicked(uid).
 ## No class_name: use preload("res://scripts/ui/components/card_view.gd").
 
@@ -32,7 +32,6 @@ var _bg_hover: StyleBoxFlat = null
 var _stripe: StyleBoxFlat = null
 var _art: TextureRect = null
 var _name_label: Label = null
-var _en_label: Label = null
 var _text_label: Label = null
 var _type_label: Label = null
 var _hint_label: Label = null
@@ -100,16 +99,9 @@ func _build_labels() -> void:
 	_name_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_name_label.max_lines_visible = 2
+	_name_label.add_theme_constant_override("line_spacing", 0)
 	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_name_label)
-
-	_en_label = Label.new()
-	_en_label.add_theme_font_size_override("font_size", 8)
-	_en_label.add_theme_color_override("font_color", UiTheme.MUTED)
-	_en_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_en_label.clip_text = true
-	_en_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_en_label)
 
 	_text_label = Label.new()
 	_text_label.add_theme_font_size_override("font_size", 10)
@@ -117,7 +109,8 @@ func _build_labels() -> void:
 	_text_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_text_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_text_label.max_lines_visible = 2
+	_text_label.max_lines_visible = 3
+	_text_label.add_theme_constant_override("line_spacing", 0)
 	_text_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_text_label)
 
@@ -134,17 +127,15 @@ func _layout_labels() -> void:
 	if not _built:
 		return
 	var w := CARD_SIZE.x
-	_type_label.position = Vector2(12, 4)
-	_type_label.size = Vector2(50, 11)
-	_art.position = Vector2(12, 19)
-	_art.size = Vector2(92, 53)
-	_name_label.position = Vector2(9, 75)
-	_name_label.size = Vector2(w - 17, 29)
-	_en_label.position = Vector2(9, 105)
-	_en_label.size = Vector2(w - 17, 10)
-	_text_label.position = Vector2(9, 119)
-	_text_label.size = Vector2(w - 17, 26)
-	_hint_label.position = Vector2(9, 146)
+	_type_label.position = Vector2(12, 2)
+	_type_label.size = Vector2(60, 11)
+	_art.position = Vector2(12, 15)
+	_art.size = Vector2(92, 47)
+	_name_label.position = Vector2(9, 63)
+	_name_label.size = Vector2(w - 17, 32)
+	_text_label.position = Vector2(9, 97)
+	_text_label.size = Vector2(w - 17, 44)
+	_hint_label.position = Vector2(9, 145)
 	_hint_label.size = Vector2(w - 17, 12)
 
 
@@ -160,7 +151,6 @@ func _apply_content() -> void:
 	_art.texture = art_tex
 	_art.visible = art_tex != null
 	_name_label.text = UiTexts.s(info.get("name_ru", def_id))
-	_en_label.text = UiTexts.s(info.get("name", def_id))
 	_text_label.text = UiTexts.card_face_text(def_id)
 	_hint_label.text = _hint_text()
 	_hint_label.add_theme_color_override("font_color", Color(type_color.r, type_color.g, type_color.b, 0.95))
@@ -225,7 +215,7 @@ func _draw() -> void:
 		draw_style_box(_bg_normal, rect)
 	if _stripe != null:
 		draw_style_box(_stripe, Rect2(4, 6, 5, CARD_SIZE.y - 12))
-	draw_line(Vector2(10, 117), Vector2(CARD_SIZE.x - 9, 117), Color(0.85, 0.66, 0.29, 0.3), 1.0)
+	draw_line(Vector2(10, 96), Vector2(CARD_SIZE.x - 9, 96), Color(0.85, 0.66, 0.29, 0.3), 1.0)
 	if emphasized:
 		var a := 0.5 + 0.5 * _pulse
 		draw_rect(rect.grow(1.5), Color(UiTheme.GOLD_LIGHT.r, UiTheme.GOLD_LIGHT.g, UiTheme.GOLD_LIGHT.b, a), false, 2.5)

@@ -114,7 +114,6 @@ func _build() -> void:
 	var header_text := UiKit.vbox(0)
 	var title := UiKit.title("Подключение к серверу", 28, UiTheme.GOLD_LIGHT)
 	header_text.add_child(title)
-	header_text.add_child(UiKit.label("Одна комната · 3–7 игроков · партия до последнего удара", 13, UiTheme.MUTED))
 	header.add_child(header_text)
 	root.add_child(header)
 	root.add_child(UiKit.divider(Color(0.85, 0.66, 0.29, 0.35), 1))
@@ -137,7 +136,7 @@ func _build() -> void:
 	addr_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	addr_col.add_child(UiKit.label("Адрес сервера", 14, UiTheme.GOLD_LIGHT, true))
 	_address_edit = LineEdit.new()
-	_address_edit.placeholder_text = "127.0.0.1 или имя хоста"
+	_address_edit.placeholder_text = "127.0.0.1"
 	_address_edit.text_submitted.connect(_on_text_submitted)
 	addr_col.add_child(_address_edit)
 	addr_row.add_child(addr_col)
@@ -182,16 +181,10 @@ func _build() -> void:
 	pass_col.add_child(pass_row)
 	_password_edit = LineEdit.new()
 	_password_edit.secret = true
-	_password_edit.placeholder_text = "Оставьте пустым, если пароль не задан"
+	_password_edit.placeholder_text = "Если задан на сервере"
 	_password_edit.text_submitted.connect(_on_text_submitted)
 	pass_col.add_child(_password_edit)
 	root.add_child(pass_col)
-
-	# Hints.
-	var hint1 := UiKit.wrap_label("Пароль нужен, только если он задан на сервере. Пароль не сохраняется на диск и очищается после подключения.", 12, UiTheme.MUTED)
-	root.add_child(hint1)
-	var hint2 := UiKit.wrap_label("Если вы уже были в партии и связь прервалась — подключение к тому же серверу вернёт ваше место за столом.", 12, UiTheme.MUTED)
-	root.add_child(hint2)
 
 	# Busy status row.
 	_status_row = UiKit.hbox(8)
@@ -271,11 +264,8 @@ func _name_error(cleaned: String) -> String:
 
 func _validate_name_live() -> void:
 	var cleaned := _clean_name()
-	if cleaned == "":
-		_name_hint.text = "от 2 до 20 символов"
-		_name_hint.add_theme_color_override("font_color", UiTheme.MUTED)
-	elif _name_error(cleaned) != "":
-		_name_hint.text = "от 2 до 20 символов"
+	if cleaned == "" or _name_error(cleaned) != "":
+		_name_hint.text = "2–20 символов"
 		_name_hint.add_theme_color_override("font_color", UiTheme.ORANGE)
 	else:
 		_name_hint.text = "✓ %d из 20" % cleaned.length()
@@ -285,7 +275,7 @@ func _validate_name_live() -> void:
 func _validate_form() -> Dictionary:
 	var address := _address_edit.text.strip_edges()
 	if address == "":
-		return {"field": "address", "hint": "Укажите адрес сервера, например 127.0.0.1 или имя хоста."}
+		return {"field": "address", "hint": "Укажите адрес сервера."}
 	if address.contains(" "):
 		return {"field": "address", "hint": "Адрес сервера не должен содержать пробелы."}
 	var port_text := _port_edit.text.strip_edges()

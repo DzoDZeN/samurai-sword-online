@@ -56,7 +56,7 @@ static func format(ev: Variant, names: Dictionary) -> Dictionary:
 		"turn_started":
 			return _line("Ход %d: %s" % [UiTexts.i(e.get("turn_number", 0)), _name(names, UiTexts.i(e.get("player_id", -1), -1))], UiTheme.GOLD_LIGHT)
 		"phase_changed":
-			return _line("Фаза: %s" % UiTexts.phase_name(UiTexts.s(e.get("phase", ""))), UiTheme.MUTED)
+			return {"text": "", "color": UiTheme.MUTED}
 		"recovered":
 			return _line("%s восстанавливает стойкость (+%d)." % [_name(names, UiTexts.i(e.get("player_id", -1), -1)), UiTexts.i(e.get("amount", 0))], UiTheme.GREEN)
 		"healed":
@@ -132,8 +132,10 @@ static func format(ev: Variant, names: Dictionary) -> Dictionary:
 			return _line("%s сбрасывает Бусидо." % _name(names, UiTexts.i(e.get("player_id", -1), -1)), UiTheme.GOLD)
 		"deck_reshuffled":
 			return _line("Колода перемешана (карт: %d)." % UiTexts.i(e.get("deck_count", 0)), UiTheme.ORANGE)
+		"turn_auto_passed":
+			return _line("%s: нет доступных действий — ход передан дальше." % _name(names, UiTexts.i(e.get("player_id", -1), -1)), UiTheme.MUTED)
 		"turn_ended":
-			return _line("%s завершает ход." % _name(names, UiTexts.i(e.get("player_id", -1), -1)), UiTheme.MUTED)
+			return {"text": "", "color": UiTheme.MUTED}
 		"game_finished":
 			return _line("Партия завершена: %s. Победитель — %s." % [UiTexts.reason_name(UiTexts.s(e.get("reason", ""))), UiTexts.team_name(UiTexts.s(e.get("winner_team", "")))], UiTheme.GOLD_LIGHT)
 	return {"text": "", "color": UiTheme.CREAM_DIM}

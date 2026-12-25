@@ -175,7 +175,7 @@ const ERROR_MESSAGES := {
 	ERR_TARGET_HARMLESS: "Нельзя атаковать беззащитного игрока.",
 	ERR_TARGET_TOO_FAR: "Цель слишком далеко для этого оружия.",
 	ERR_WEAPON_LIMIT_REACHED: "Лимит атак оружием в этом ходу исчерпан.",
-	ERR_BUSHIDO_ALREADY_IN_PLAY: "Bushido уже лежит в игре.",
+	ERR_BUSHIDO_ALREADY_IN_PLAY: "«Бусидо» уже лежит в игре.",
 	ERR_PARRY_NOT_ACTIVE: "Сейчас нельзя парировать.",
 	ERR_ABILITY_UNAVAILABLE: "Способность сейчас недоступна.",
 	ERR_HAND_TOO_LARGE: "Сначала сбросьте лишние карты до 7.",
@@ -309,7 +309,7 @@ static func validate_request(envelope: Dictionary, size_bytes: int = -1) -> Dict
 		return _fail(ERR_PROTOCOL_MISMATCH, describe_error(ERR_PROTOCOL_MISMATCH))
 	var rid_raw: Variant = envelope.get("request_id", null)
 	if typeof(rid_raw) != TYPE_INT or int(rid_raw) <= 0:
-		return _fail(ERR_BAD_REQUEST, "Некорректный request_id.")
+		return _fail(ERR_BAD_REQUEST, "Некорректный идентификатор запроса.")
 	var rid: int = rid_raw
 	var msg_type_raw: Variant = envelope.get("type", null)
 	if typeof(msg_type_raw) != TYPE_STRING:
@@ -319,13 +319,13 @@ static func validate_request(envelope: Dictionary, size_bytes: int = -1) -> Dict
 		return _fail(ERR_UNKNOWN_MESSAGE, describe_error(ERR_UNKNOWN_MESSAGE), rid)
 	var session_raw: Variant = envelope.get("session_id", null)
 	if typeof(session_raw) != TYPE_STRING:
-		return _fail(ERR_BAD_REQUEST, "Некорректный session_id.", rid)
+		return _fail(ERR_BAD_REQUEST, "Некорректный идентификатор сессии.", rid)
 	var rev_raw: Variant = envelope.get("expected_state_revision", null)
 	if typeof(rev_raw) != TYPE_INT or int(rev_raw) < 0:
-		return _fail(ERR_BAD_REQUEST, "Некорректный expected_state_revision.", rid)
+		return _fail(ERR_BAD_REQUEST, "Некорректная ревизия состояния.", rid)
 	var payload_raw: Variant = envelope.get("payload", null)
 	if typeof(payload_raw) != TYPE_DICTIONARY:
-		return _fail(ERR_BAD_REQUEST, "Payload должен быть объектом.", rid)
+		return _fail(ERR_BAD_REQUEST, "Тело сообщения должно быть объектом.", rid)
 	var payload: Dictionary = payload_raw
 	var tree_error := check_data_tree(payload)
 	if tree_error != "":
@@ -361,14 +361,14 @@ static func validate_event(envelope: Dictionary, size_bytes: int = -1) -> Dictio
 	var seq_raw: Variant = envelope.get("sequence_id", null)
 	var rev_raw: Variant = envelope.get("state_revision", null)
 	if typeof(event_raw) != TYPE_INT or int(event_raw) <= 0:
-		return _fail(ERR_BAD_REQUEST, "Некорректный event_id.")
+		return _fail(ERR_BAD_REQUEST, "Некорректный идентификатор события.")
 	if typeof(seq_raw) != TYPE_INT or int(seq_raw) <= 0:
-		return _fail(ERR_BAD_REQUEST, "Некорректный sequence_id.")
+		return _fail(ERR_BAD_REQUEST, "Некорректный порядковый номер события.")
 	if typeof(rev_raw) != TYPE_INT or int(rev_raw) < 0:
-		return _fail(ERR_BAD_REQUEST, "Некорректный state_revision.")
+		return _fail(ERR_BAD_REQUEST, "Некорректная ревизия состояния.")
 	var payload_raw: Variant = envelope.get("payload", null)
 	if typeof(payload_raw) != TYPE_DICTIONARY:
-		return _fail(ERR_BAD_REQUEST, "Payload должен быть объектом.")
+		return _fail(ERR_BAD_REQUEST, "Тело сообщения должно быть объектом.")
 	var payload: Dictionary = payload_raw
 	var tree_error := check_data_tree(payload)
 	if tree_error != "":

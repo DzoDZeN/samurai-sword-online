@@ -226,6 +226,7 @@
 | `bushido_passed` | `from_id`, `to_id` |
 | `bushido_discarded` | `player_id` |
 | `deck_reshuffled` | `deck_count` |
+| `turn_auto_passed` | `player_id` — в фазе Play не было легальных действий, ход передан автоматически (см. `docs/game-rules.md` §3.3) |
 | `turn_ended` | `player_id` |
 | `game_finished` | `reason` (`"victory_of_honor"`, `"victory_of_swordmaster"`), `winner_team` |
 

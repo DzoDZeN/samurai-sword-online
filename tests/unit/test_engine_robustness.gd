@@ -428,7 +428,7 @@ func test_pending_response_errors() -> void:
 
 	# --- Parry with an actual Parry card ---
 	var stp = _fresh_4()
-	H.set_hand(stp, 1, ["bo"])
+	H.set_hand(stp, 1, ["bo", "armor"])
 	H.set_hand(stp, 2, ["parry"])
 	H.set_hand(stp, 3, [])
 	H.set_hand(stp, 4, [])
@@ -503,7 +503,7 @@ func test_pending_response_errors() -> void:
 
 	# --- Jujutsu queue: take_wound / discard_weapon validation ---
 	var stj = _fresh_4()
-	H.set_hand(stj, 1, ["jujutsu"])
+	H.set_hand(stj, 1, ["jujutsu", "armor"])
 	H.set_hand(stj, 2, ["armor"])            # no Weapon -> only take_wound
 	H.set_hand(stj, 3, ["bo", "armor"])
 	H.set_hand(stj, 4, ["parry"])            # no Weapon, only take_wound
@@ -543,7 +543,7 @@ func test_pending_response_errors() -> void:
 
 	# --- Battle Cry queue ---
 	var stb = _fresh_4()
-	H.set_hand(stb, 1, ["battle_cry"])
+	H.set_hand(stb, 1, ["battle_cry", "armor"])
 	H.set_hand(stb, 2, ["parry", "armor"])
 	H.set_hand(stb, 3, ["armor"])
 	H.set_hand(stb, 4, ["parry"])

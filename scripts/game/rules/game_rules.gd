@@ -146,6 +146,70 @@ static func draw_count(state, player) -> int:
 	return count
 
 
+# --- Play phase options (auto-pass support) -----------------------------------------
+
+## True when the player has at least one legal action in the Play phase:
+## a playable card in hand or a usable character ability. Used by the engine to
+## pass the turn automatically when the player cannot do anything (docs/game-rules.md §3.3).
+static func has_play_option(state, player) -> bool:
+	if player == null:
+		return false
+	if player.character == Enums.CHAR_NOBUNAGA and player.resilience >= 2:
+		return true
+	for uid in player.hand:
+		var card: Variant = state.cards.get(int(uid), null)
+		if card != null and is_card_playable_in_play(state, player, card):
+			return true
+	return false
+
+
+## Existence check for a single card: can it be legally played right now during
+## the Play phase? Mirrors card_effects.gd validation without mutating state.
+static func is_card_playable_in_play(state, player, card) -> bool:
+	match card.effect():
+		Enums.EFFECT_PARRY:
+			return false
+		Enums.EFFECT_ARMOR, Enums.EFFECT_FOCUS, Enums.EFFECT_FAST_DRAW:
+			return true
+		Enums.EFFECT_BATTLE_CRY, Enums.EFFECT_JUJUTSU, Enums.EFFECT_TEA_CEREMONY, Enums.EFFECT_DAIMYO:
+			return true
+		Enums.EFFECT_BREATHING:
+			return state.player_count >= 2
+		Enums.EFFECT_WEAPON:
+			if player.weapons_played >= weapons_limit(state, player):
+				return false
+			for pid in state.seat_order:
+				var target_id: int = int(pid)
+				if target_id == player.player_id:
+					continue
+				var target = state.players[target_id]
+				if is_harmless(target):
+					continue
+				if player.character == Enums.CHAR_KOJIRO or card.difficulty() >= attack_difficulty(state, player.player_id, target_id):
+					return true
+			return false
+		Enums.EFFECT_DIVERSION:
+			return _has_other_player_with(state, player, true, false)
+		Enums.EFFECT_GEISHA:
+			return _has_other_player_with(state, player, true, true)
+		Enums.EFFECT_BUSHIDO:
+			return find_bushido(state).is_empty()
+	return false
+
+
+static func _has_other_player_with(state, player, check_hand: bool, check_in_play: bool) -> bool:
+	for pid in state.seat_order:
+		var other_id: int = int(pid)
+		if other_id == player.player_id:
+			continue
+		var other = state.players[other_id]
+		if check_hand and not other.hand.is_empty():
+			return true
+		if check_in_play and not other.in_play.is_empty():
+			return true
+	return false
+
+
 # --- Attack difficulty & damage -------------------------------------------------
 
 ## Difficulty of a Weapon attack (docs/game-rules.md §5):

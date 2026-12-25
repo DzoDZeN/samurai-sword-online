@@ -452,7 +452,8 @@ func test_weapon_limit_and_modifiers() -> void:
 
 	# Goemon: +1
 	st = _combat_state(4)
-	H.set_hand(st, 1, ["bo", "bo", "bo"])
+	# Armor keeps a legal action in hand so auto-pass does not end Goemon's turn early.
+	H.set_hand(st, 1, ["bo", "bo", "bo", "armor"])
 	H.set_hand(st, 2, ["bo"])
 	H.set_hand(st, 3, ["bo"])
 	H.set_hand(st, 4, ["bo"])

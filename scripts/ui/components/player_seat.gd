@@ -23,6 +23,10 @@ var _glow := 0.0
 var _glow_tween: Tween = null
 var _built := false
 var _box: VBoxContainer = null
+var _is_active := false
+var _is_defeated := false
+var _active_time := 0.0
+var _style_accum := 0.0
 
 
 func _ready() -> void:
@@ -55,12 +59,29 @@ func setup(player: Dictionary, opts: Dictionary = {}) -> void:
 	elif _dimmed:
 		tooltip_text = "Сейчас нельзя выбрать целью"
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _selectable else Control.CURSOR_ARROW
+	_is_active = UiTexts.b(player.get("is_active", false))
 	_rebuild(player, opts)
+	if tooltip_text == "":
+		if _is_defeated:
+			tooltip_text = "Обескровлен: стойкость 0 — игрок побеждён и беззащитен до начала своего следующего хода."
+		elif _is_active:
+			tooltip_text = "Сейчас ходит этот игрок."
 	_apply_style()
+	set_process(_is_active)
 	if _selectable:
 		_start_glow()
 	else:
 		_stop_glow()
+
+
+func _process(delta: float) -> void:
+	if not _is_active:
+		return
+	_active_time += delta
+	_style_accum += delta
+	if _style_accum >= 0.04:
+		_style_accum = 0.0
+		_apply_style()
 
 
 func _rebuild(player: Dictionary, opts: Dictionary) -> void:
@@ -71,7 +92,10 @@ func _rebuild(player: Dictionary, opts: Dictionary) -> void:
 	var is_active := UiTexts.b(player.get("is_active", false))
 	var is_connected := UiTexts.b(player.get("connected", true))
 	var is_harmless := UiTexts.b(player.get("is_harmless", false))
-	var is_defeated := UiTexts.b(player.get("is_defeated", false))
+	var max_res := UiTexts.i(player.get("max_resilience", 0))
+	var res := UiTexts.i(player.get("resilience", 0))
+	var is_defeated := UiTexts.b(player.get("is_defeated", false)) or (max_res > 0 and res <= 0)
+	_is_defeated = is_defeated
 	var waiting := UiTexts.b(opts.get("waiting", false))
 	var name_color := UiTheme.GOLD_LIGHT if is_active else UiTheme.CREAM
 	var char_id := UiTexts.s(player.get("character", ""))
@@ -99,7 +123,9 @@ func _rebuild(player: Dictionary, opts: Dictionary) -> void:
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row1.add_child(name_lbl)
 	if is_active:
-		row1.add_child(UiKit.chip("ХОД", UiTheme.GOLD_LIGHT, 9, true))
+		var active_chip := UiKit.chip("ХОД", UiTheme.GOLD_LIGHT, 10, true)
+		active_chip.name = "ActiveChip"
+		row1.add_child(active_chip)
 	if not is_connected:
 		row1.add_child(UiKit.chip("оффлайн", UiTheme.ORANGE, 9))
 	info_col.add_child(row1)
@@ -130,8 +156,6 @@ func _rebuild(player: Dictionary, opts: Dictionary) -> void:
 
 	# Row 3: resilience hearts, honor, hand count.
 	var row3 := UiKit.hbox(3)
-	var max_res := UiTexts.i(player.get("max_resilience", 0))
-	var res := UiTexts.i(player.get("resilience", 0))
 	var hearts := UiKit.hbox(0)
 	for k in max_res:
 		var icon_path := "res://assets/ui/icon_heart.svg" if k < res else "res://assets/ui/icon_heart_empty.svg"
@@ -153,7 +177,11 @@ func _rebuild(player: Dictionary, opts: Dictionary) -> void:
 	if waiting:
 		row4.add_child(UiKit.chip("отвечает…", UiTheme.ORANGE, 9))
 	if is_defeated:
-		row4.add_child(UiKit.chip("Побеждён", UiTheme.RED_BRIGHT, 9, true))
+		var bleed_chip := UiKit.chip("Обескровлен", UiTheme.RED_BRIGHT, 9, true)
+		bleed_chip.name = "BleedChip"
+		bleed_chip.mouse_filter = Control.MOUSE_FILTER_PASS
+		bleed_chip.tooltip_text = "Стойкость 0: игрок побеждён и беззащитен до начала своего следующего хода."
+		row4.add_child(bleed_chip)
 	elif is_harmless:
 		row4.add_child(UiKit.chip("Беззащитен", UiTheme.BLUE, 9))
 	_box.add_child(row4)
@@ -181,18 +209,30 @@ func _apply_style() -> void:
 	var border := Color("4d3c2a")
 	var border_width := 1
 	var bg := Color(0.105, 0.08, 0.068, 0.94)
-	if _selectable:
+	var shadow_color := Color(0, 0, 0, 0.4)
+	var shadow_size := 5
+	var shadow_offset := Vector2(0, 3)
+	if _is_defeated and not _is_active:
+		border = Color(0.82, 0.27, 0.2, 0.95)
+		bg = Color(0.17, 0.075, 0.065, 0.96)
+	if _is_active:
+		var pulse := 0.5 + 0.5 * sin(_active_time * 3.4)
+		border = UiTheme.GOLD_LIGHT.lerp(Color(1.0, 0.94, 0.74), pulse * 0.85)
+		border_width = 3
+		bg = Color(0.22, 0.11, 0.07, 0.98) if _is_defeated else Color(0.20, 0.15, 0.075, 0.98)
+		shadow_color = Color(UiTheme.GOLD_LIGHT.r, UiTheme.GOLD_LIGHT.g, UiTheme.GOLD_LIGHT.b, 0.3 + 0.35 * pulse)
+		shadow_size = 9 + int(round(5.0 * pulse))
+		shadow_offset = Vector2.ZERO
+	elif _selectable:
 		var t := 0.55 + 0.45 * _glow
 		border = Color(UiTheme.GOLD_LIGHT.r, UiTheme.GOLD_LIGHT.g, UiTheme.GOLD_LIGHT.b, t)
 		border_width = 2
 		bg = Color(0.17, 0.125, 0.075, 0.96)
-	elif _hovered and _selectable:
-		border = UiTheme.GOLD_LIGHT
-		border_width = 2
-	var sb := UiTheme.flat(bg, border, border_width, 10, 8, 6, 5)
-	sb.shadow_color = Color(0, 0, 0, 0.4)
+	var sb := UiTheme.flat(bg, border, border_width, 10, 8, 6, shadow_size)
+	sb.shadow_color = shadow_color
+	sb.shadow_offset = shadow_offset
 	add_theme_stylebox_override("panel", sb)
-	modulate = Color(0.62, 0.6, 0.58, 0.9) if _dimmed else Color.WHITE
+	modulate = Color(0.62, 0.6, 0.58, 0.9) if _dimmed and not _is_active else Color.WHITE
 
 
 func _start_glow() -> void:

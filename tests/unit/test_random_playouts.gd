@@ -592,10 +592,20 @@ func _check_players(st, tag: String) -> void:
 		if int(p.honor) < 0:
 			players_ok = false
 			check(false, "%s: p%d honor %d < 0" % [tag, pid, int(p.honor)])
+		# weapons_played may exceed the *current* limit if a Focus was discarded by
+		# Geisha after the player already used it, so bound it by the highest limit
+		# reachable with all Focus copies + character/3-player bonuses.
 		var wlimit: int = GameRules.weapons_limit(st, p)
-		if int(p.weapons_played) < 0 or int(p.weapons_played) > wlimit:
+		var wlimit_max: int = 1 + int(CardCatalog.CARDS["focus"].get("copies", 0))
+		if str(p.character) == Enums.CHAR_GOEMON:
+			wlimit_max += 1
+		if int(st.player_count) == 3 and str(p.role) == Enums.ROLE_SHOGUN:
+			wlimit_max += 1
+		if int(p.weapons_played) < 0 or int(p.weapons_played) > wlimit_max:
 			players_ok = false
-			check(false, "%s: p%d weapons_played %d outside 0..%d" % [tag, pid, int(p.weapons_played), wlimit])
+			check(false, "%s: p%d weapons_played %d outside 0..%d" % [tag, pid, int(p.weapons_played), wlimit_max])
+		if int(p.weapons_played) < 0:
+			players_ok = false
 		if str(p.role) == Enums.ROLE_NINJA:
 			if int(p.ninja_stars) < 1 or int(p.ninja_stars) > 3 or stars_seen.has(int(p.ninja_stars)):
 				players_ok = false

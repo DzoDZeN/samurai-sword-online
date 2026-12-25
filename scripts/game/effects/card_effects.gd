@@ -37,7 +37,7 @@ static func play_card(engine, player, action: Dictionary) -> Dictionary:
 		Enums.EFFECT_WEAPON:
 			return _play_weapon(engine, player, action, card)
 		Enums.EFFECT_PARRY:
-			return _fail(NetworkProtocol.ERR_PARRY_NOT_ACTIVE, "Parry нельзя играть в свой ход — только в ответ на атаку или Battle Cry.")
+			return _fail(NetworkProtocol.ERR_PARRY_NOT_ACTIVE, "«Парирование» нельзя играть в свой ход — только в ответ на атаку или «Боевой клич».")
 		Enums.EFFECT_BATTLE_CRY:
 			return _play_group_card(engine, player, card, Enums.PENDING_BATTLE_CRY, Events.SOURCE_BATTLE_CRY)
 		Enums.EFFECT_JUJUTSU:
@@ -115,7 +115,7 @@ static func _play_bushido(engine, player, action: Dictionary, card) -> Dictionar
 		return _fail(NetworkProtocol.ERR_BUSHIDO_ALREADY_IN_PLAY, NetworkProtocol.describe_error(NetworkProtocol.ERR_BUSHIDO_ALREADY_IN_PLAY))
 	var target_id: int = int(action.get("target_id", -1))
 	if not state.has_player(target_id):
-		return _fail(NetworkProtocol.ERR_INVALID_TARGET, "Выберите игрока, перед которым положить Bushido.")
+		return _fail(NetworkProtocol.ERR_INVALID_TARGET, "Выберите игрока, перед которым положить «Бусидо».")
 	var target = state.players[target_id]
 	# --- mutate ---
 	player.remove_from_hand(card.uid)
@@ -201,7 +201,7 @@ static func _play_geisha(engine, player, action: Dictionary, card) -> Dictionary
 		if target.hand.is_empty():
 			return _fail(NetworkProtocol.ERR_INVALID_TARGET, "У выбранного игрока нет карт в руке.")
 	else:
-		return _fail(NetworkProtocol.ERR_INVALID_PAYLOAD, "Некорректный режим Geisha.")
+		return _fail(NetworkProtocol.ERR_INVALID_PAYLOAD, "Некорректный выбор для «Гейши».")
 	# --- mutate ---
 	_move_hand_card_to_discard(state, player, card.uid)
 	engine.emit_event(Events.CARD_PLAYED, {"player_id": player.player_id, "card": card.ref(), "target_id": target_id})

@@ -13,7 +13,6 @@ var client = null
 var _lobby: Dictionary = {}
 
 var _built := false
-var _session_label: Label = null
 var _state_chip_holder: HBoxContainer = null
 var _count_label: Label = null
 var _players_box: VBoxContainer = null
@@ -22,7 +21,6 @@ var _you_name: Label = null
 var _you_seat: Label = null
 var _you_status: Label = null
 var _ready_btn: Button = null
-var _ready_hint: Label = null
 var _start_btn: Button = null
 var _start_hint: Label = null
 var _rematch_btn: Button = null
@@ -86,9 +84,6 @@ func _build() -> void:
 	_state_chip_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(_state_chip_holder)
 	header.add_child(UiKit.spacer(true))
-	_session_label = UiKit.label("", 13, UiTheme.MUTED)
-	_session_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	header.add_child(_session_label)
 	var leave_btn := UiKit.button("Покинуть лобби", "DangerButton", 180.0, 42.0)
 	leave_btn.pressed.connect(_on_leave_pressed)
 	header.add_child(leave_btn)
@@ -157,8 +152,6 @@ func _build() -> void:
 	_ready_btn = UiKit.button("Не готов", "PrimaryButton", 0.0, 44.0)
 	_ready_btn.pressed.connect(_on_ready_pressed)
 	ready_box.add_child(_ready_btn)
-	_ready_hint = UiKit.wrap_label("", 12, UiTheme.MUTED)
-	ready_box.add_child(_ready_hint)
 
 	# Start / rematch controls.
 	var start_panel := UiKit.panel(14, 12, Color("1a1412"), UiTheme.PANEL_BORDER, 1, true)
@@ -193,17 +186,9 @@ func _build() -> void:
 	_waiting_banner.add_child(_waiting_label)
 	info_box.add_child(_waiting_banner)
 	info_box.add_child(UiKit.spacer(true, true))
-	var footer_row := UiKit.hbox(8)
-	footer_row.add_child(UiKit.wrap_label("Пароль и роли не показываются до конца партии. Игроки входят по очереди — места за столом идут по порядку входа.", 12, UiTheme.MUTED))
-	info_box.add_child(footer_row)
 	_refresh_btn = UiKit.button("Обновить", "GhostButton", 0.0, 34.0)
 	_refresh_btn.pressed.connect(_on_refresh_pressed)
 	info_box.add_child(_refresh_btn)
-
-	# --- Bottom bar ---
-	var bottom := UiKit.hbox(10)
-	bottom.add_child(UiKit.label("Лобби — комната ожидания перед партией. В игре участвуют от 3 до 7 игроков.", 12, UiTheme.MUTED))
-	root.add_child(bottom)
 
 
 # --- Apply data --------------------------------------------------------------
@@ -215,7 +200,6 @@ func _apply_lobby() -> void:
 	var players: Array = _sort_by_seat(UiTexts.a(lobby.get("players", [])))
 	var you: Dictionary = UiTexts.d(lobby.get("you", {}))
 	var state := UiTexts.s(lobby.get("state", "lobby"), "lobby")
-	var session_id := UiTexts.s(lobby.get("session_id", ""))
 	var owner_id := UiTexts.i(lobby.get("owner_id", -1), -1)
 	var min_players := UiTexts.i(lobby.get("min_players", 3), 3)
 	var max_players := UiTexts.i(lobby.get("max_players", 7), 7)
@@ -223,8 +207,6 @@ func _apply_lobby() -> void:
 	var you_id := UiTexts.i(you.get("player_id", -1), -1)
 	var you_ready := UiTexts.b(you.get("ready", false))
 	var you_owner := UiTexts.b(you.get("is_owner", false))
-
-	_session_label.text = ("Сессия: " + session_id) if session_id != "" else ""
 
 	# Header state chip.
 	UiKit.clear_children(_state_chip_holder)
@@ -287,7 +269,6 @@ func _apply_lobby() -> void:
 	# Ready toggle.
 	var show_ready := state == "lobby"
 	_ready_btn.visible = show_ready
-	_ready_hint.visible = show_ready
 	if show_ready:
 		if you_ready:
 			_ready_btn.text = "✓ Готов"
@@ -297,7 +278,6 @@ func _apply_lobby() -> void:
 			_ready_btn.add_theme_stylebox_override("pressed", UiTheme.flat(Color("243f1f"), UiTheme.GREEN, 2, 9, 24, 11))
 			_ready_btn.add_theme_font_override("font", UiTheme.bold_font())
 			_ready_btn.add_theme_font_size_override("font_size", 19)
-			_ready_hint.text = "Нажмите, чтобы отменить готовность."
 		else:
 			_ready_btn.text = "Не готов"
 			_ready_btn.theme_type_variation = &"PrimaryButton"
@@ -306,7 +286,6 @@ func _apply_lobby() -> void:
 			_ready_btn.remove_theme_stylebox_override("pressed")
 			_ready_btn.remove_theme_font_override("font")
 			_ready_btn.remove_theme_font_size_override("font_size")
-			_ready_hint.text = "Нажмите, чтобы подтвердить готовность к игре."
 
 	# Start / rematch controls.
 	_start_btn.visible = state == "lobby"
@@ -317,29 +296,29 @@ func _apply_lobby() -> void:
 		_start_btn.disabled = not (you_owner and can_start)
 		if you_owner:
 			if can_start:
-				_start_hint.text = "Все готовы — можно начинать партию!"
+				_start_hint.text = "Все готовы — можно начинать."
 				_start_hint.add_theme_color_override("font_color", UiTheme.GREEN)
 			else:
 				var reasons: Array[String] = []
 				if players.size() < min_players:
-					reasons.append("нужно минимум %d игрока (сейчас %d)" % [min_players, players.size()])
+					reasons.append("нужно минимум %d игроков (сейчас %d)" % [min_players, players.size()])
 				if not not_ready.is_empty():
-					reasons.append("ждут готовности: " + ", ".join(not_ready))
+					reasons.append("не готовы: " + ", ".join(not_ready))
 				if not offline.is_empty():
 					reasons.append("нет связи: " + ", ".join(offline))
 				if reasons.is_empty():
-					reasons.append("условия старта пока не выполнены")
+					reasons.append("условия старта не выполнены")
 				_start_hint.text = "Начать пока нельзя: " + "; ".join(reasons) + "."
 				_start_hint.add_theme_color_override("font_color", UiTheme.CREAM_DIM)
 		else:
-			_start_hint.text = "Игру начнёт владелец лобби — %s. Кнопка активируется, когда все будут готовы." % owner_name
+			_start_hint.text = "Игру начнёт владелец лобби — %s." % owner_name
 			_start_hint.add_theme_color_override("font_color", UiTheme.CREAM_DIM)
 	elif state == "finished":
 		_rematch_btn.disabled = not you_owner
 		if you_owner:
-			_rematch_hint.text = "Партия окончена. Нажмите, чтобы вернуться в лобби и сыграть реванш."
+			_rematch_hint.text = "Реванш начнётся, когда все будут готовы."
 		else:
-			_rematch_hint.text = "Партия окончена — ожидание реванша. Реванш запрашивает владелец лобби (%s)." % owner_name
+			_rematch_hint.text = "Реванш запрашивает владелец лобби (%s)." % owner_name
 	else:
 		_rematch_hint.visible = false
 
@@ -351,22 +330,22 @@ func _apply_lobby() -> void:
 	_checklist.add_child(_check_line(all_ready, "Все готовы" if all_ready else "Не готовы: " + ", ".join(not_ready)))
 	_checklist.add_child(_check_line(offline.is_empty(), "Все на связи" if offline.is_empty() else "Нет связи: " + ", ".join(offline)))
 	if you_owner:
-		_checklist.add_child(_check_line(true, "Вы — владелец лобби: можете начать игру"))
+		_checklist.add_child(_check_line(true, "Вы — владелец лобби"))
 	else:
 		_checklist.add_child(_check_line(true, "Владелец лобби: %s" % owner_name))
 
 	if state == "finished":
 		_waiting_banner.visible = true
-		_waiting_label.text = "Ожидание реванша: партия окончена. Владелец лобби (%s) может запросить реванш." % owner_name
+		_waiting_label.text = "Ожидание реванша. Запросить его может владелец лобби (%s)." % owner_name
 	elif state == "in_game":
 		_waiting_banner.visible = true
-		_waiting_label.text = "Идёт партия. Лобби станет доступно после её окончания."
+		_waiting_label.text = "Идёт партия. Лобби будет доступно после её окончания."
 	elif can_start and you_owner:
 		_waiting_banner.visible = true
-		_waiting_label.text = "Всё готово! Нажмите «Начать игру»."
+		_waiting_label.text = "Всё готово — нажмите «Начать игру»."
 	else:
 		_waiting_banner.visible = true
-		_waiting_label.text = "Ожидаем готовность игроков. Можно приглашать друзей: подключение по адресу и порту сервера."
+		_waiting_label.text = "Ожидаем готовность игроков."
 
 
 ## Players are listed in table seat order (falls back to the server order).
@@ -445,7 +424,7 @@ func _on_leave_pressed() -> void:
 		return
 	ui.modal_confirm(
 		"Покинуть лобби?",
-		"Вы выйдете из лобби и вернётесь в главное меню. Ваше место освободится.",
+		"Вы вернётесь в главное меню.",
 		"Покинуть",
 		_do_leave,
 		"Остаться"

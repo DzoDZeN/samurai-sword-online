@@ -243,7 +243,9 @@ func test_goemon() -> void:
 	var st = _state(4)
 	_hand_with(st, "armor")
 	H.set_character(st, 1, Enums.CHAR_GOEMON)
-	H.set_hand(st, 1, ["bo", "bo", "bo"])
+	# Extra Armor keeps a legal Play action in hand so the auto-pass rule does not
+	# end Goemon's turn after the second Weapon is played.
+	H.set_hand(st, 1, ["bo", "bo", "bo", "armor"])
 	H.make_active(st, 1)
 	eq(GameRules.weapons_limit(st, st.players[1]), 2, "Goemon base Weapon limit = 2")
 	eq(GameRules.weapons_limit(st, st.players[2]), 1, "non-Goemon base Weapon limit = 1")
@@ -270,13 +272,15 @@ func test_goemon() -> void:
 	H.set_hand(st, 2, ["armor"])
 	res = H.act(st, 2, {"type": "end_turn"})
 	ok(res, "player 2 passes turn")
-	# 3 -> 4
+	# 3 -> 4 (give each passer a playable card so auto-pass does not skip them)
+	H.set_hand(st, 3, ["armor"])
 	res = H.act(st, 3, {"type": "end_turn"})
 	ok(res, "player 3 passes turn")
 	# 4 -> 1 (Goemon's new turn; set hands first if needed)
 	H.set_hand(st, 1, ["bo"])
 	if st.players[1].hand.size() > GameRules.HAND_LIMIT:
 		pass
+	H.set_hand(st, 4, ["armor"])
 	res = H.act(st, 4, {"type": "end_turn"})
 	ok(res, "player 4 passes turn to Goemon")
 	if st.turn.active_player_id == 1 and st.turn.phase == Enums.PHASE_DISCARD:
@@ -437,7 +441,8 @@ func test_kojiro() -> void:
 	H.set_character(st, 1, Enums.CHAR_KOJIRO)
 	H.give_in_play(st, 3, "armor")
 	H.give_in_play(st, 3, "armor")
-	H.set_hand(st, 1, ["bo", "bo"])
+	# Armor stays playable after the first attack, so Kojirō remains the active player.
+	H.set_hand(st, 1, ["bo", "bo", "armor"])
 	H.set_hand(st, 3, ["bo"])
 	H.make_active(st, 1)
 	eq(GameRules.attack_difficulty(st, 1, 3), 4, "sanitized: opposite + 2 Armor = difficulty 4")
@@ -602,14 +607,15 @@ func test_tomoe() -> void:
 	var st = _state(4)
 	_hand_with(st, "bo")
 	H.set_character(st, 1, Enums.CHAR_TOMOE)
-	H.set_hand(st, 1, ["bo", "bo"])
+	# Armor keeps a legal action in hand so Tomoe's turn does not auto-pass.
+	H.set_hand(st, 1, ["bo", "bo", "armor"])
 	H.make_active(st, 1)
 	var deck_before: int = st.deck.size()
 	var res: Dictionary = H.act(st, 1, {"type": "play_card", "card_uid": H.hand_uid(st, 1, "bo"), "target_id": 2})
 	ok(res, "Tomoe attacks with Bō")
 	eq(st.players[2].resilience, 4, "target 5 -> 4")
 	eq(deck_before - st.deck.size(), 1, "Tomoe drew exactly 1 card")
-	eq(st.players[1].hand.size(), 2, "played 1, drew 1 (started with 2)")
+	eq(st.players[1].hand.size(), 3, "played 1, drew 1 (started with 3)")
 	eq(H.event_types(res["events"]), [Events.CARD_PLAYED, Events.ATTACK_RESOLVED, Events.WOUNDS_DEALT, Events.CARD_DRAWN], "events")
 	var cd: Dictionary = res["events"][3]
 	eq(int(cd.get("player_id", -1)), 1, "card_drawn.player_id = Tomoe")
@@ -619,7 +625,7 @@ func test_tomoe() -> void:
 	var st2 = _state(4)
 	_hand_with(st2, "bo")
 	H.set_character(st2, 1, Enums.CHAR_TOMOE)
-	H.set_hand(st2, 1, ["nodachi"])
+	H.set_hand(st2, 1, ["nodachi", "armor"])
 	H.make_active(st2, 1)
 	deck_before = st2.deck.size()
 	res = H.act(st2, 1, {"type": "play_card", "card_uid": H.hand_uid(st2, 1, "nodachi"), "target_id": 2})
@@ -633,7 +639,7 @@ func test_tomoe() -> void:
 	var st3 = _state(4)
 	_hand_with(st3, "bo")
 	H.set_character(st3, 1, Enums.CHAR_TOMOE)
-	H.set_hand(st3, 1, ["bo", "bo"])
+	H.set_hand(st3, 1, ["bo", "bo", "armor"])
 	H.set_hand(st3, 2, ["parry", "bo"])
 	H.make_active(st3, 1)
 	deck_before = st3.deck.size()
@@ -645,14 +651,14 @@ func test_tomoe() -> void:
 	eq(H.event_types(resp["events"]), [Events.PARRY_PLAYED, Events.CARD_DISCARDED, Events.ATTACK_RESOLVED], "parried events")
 	eq(bool(resp["events"][2].get("parried", false)), true, "attack_resolved.parried = true")
 	eq(st3.deck.size(), deck_before, "Tomoe did not draw after a parried attack")
-	eq(st3.players[1].hand.size(), 1, "Tomoe has 1 card left (played 1 of 2)")
+	eq(st3.players[1].hand.size(), 2, "Tomoe has 2 cards left (played 1 of 3)")
 	check(H.find_event(resp["events"], Events.CARD_DRAWN).is_empty(), "no card_drawn event")
 
 	# Attack defeats the target but the game continues -> draw 1
 	var st4 = _state(4)
 	_hand_with(st4, "bo")
 	H.set_character(st4, 1, Enums.CHAR_TOMOE)
-	H.set_hand(st4, 1, ["bo", "bo"])
+	H.set_hand(st4, 1, ["bo", "bo", "armor"])
 	H.make_active(st4, 1)
 	st4.players[2].resilience = 1
 	deck_before = st4.deck.size()
@@ -663,7 +669,7 @@ func test_tomoe() -> void:
 	check(not H.find_event(res["events"], Events.PLAYER_DEFEATED, {"player_id": 2}).is_empty(), "player_defeated")
 	eq(H.count_events(res["events"], Events.CARD_DRAWN), 1, "Tomoe drew after the defeat (game continues)")
 	eq(deck_before - st4.deck.size(), 1, "deck -1")
-	eq(st4.players[1].hand.size(), 2, "played 1, drew 1")
+	eq(st4.players[1].hand.size(), 3, "played 1, drew 1")
 	eq(H.event_types(res["events"]), [
 		Events.CARD_PLAYED, Events.ATTACK_RESOLVED, Events.WOUNDS_DEALT,
 		Events.PLAYER_DEFEATED, Events.HONOR_TRANSFERRED, Events.CARD_DRAWN,
@@ -835,7 +841,7 @@ func test_tomoe_and_ushiwaka_order() -> void:
 	_hand_with(st, "bo")
 	H.set_character(st, 1, Enums.CHAR_TOMOE)
 	H.set_character(st, 2, Enums.CHAR_USHIWAKA)
-	H.set_hand(st, 1, ["kusarigama"])
+	H.set_hand(st, 1, ["kusarigama", "armor"])
 	H.set_hand(st, 2, ["bo", "bo"])
 	H.make_active(st, 1)
 	var deck_before: int = st.deck.size()
@@ -844,7 +850,7 @@ func test_tomoe_and_ushiwaka_order() -> void:
 	eq(st.players[2].resilience, 2, "Ushiwaka 4 -> 2")
 	eq(deck_before - st.deck.size(), 3, "Ushiwaka drew 2 and Tomoe drew 1")
 	eq(st.players[2].hand.size(), 4, "Ushiwaka 2 kept + 2 drawn")
-	eq(st.players[1].hand.size(), 1, "Tomoe played 1 and drew 1")
+	eq(st.players[1].hand.size(), 2, "Tomoe played 1 of 2 and drew 1")
 	eq(H.event_types(res["events"]), [
 		Events.CARD_PLAYED, Events.ATTACK_RESOLVED, Events.WOUNDS_DEALT, Events.CARD_DRAWN, Events.CARD_DRAWN,
 	], "events")

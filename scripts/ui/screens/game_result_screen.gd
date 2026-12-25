@@ -221,11 +221,7 @@ func _winner_subtitle(winner_team: String, reason: String, winner_names: Array, 
 				sm_name = UiTexts.s((raw_player as Dictionary).get("name", ""))
 				break
 		if sm_name != "":
-			parts.append("%s остался единственным выжившим и стал Мастером Меча." % sm_name)
-		else:
-			parts.append("Победа Мастера Меча: в живых остался один игрок.")
-	elif reason == "victory_of_honor":
-		parts.append("Партия завершена по очкам чести — победила команда с наибольшим итогом.")
+			parts.append("%s — Мастер Меча." % sm_name)
 	if not winner_names.is_empty():
 		parts.append("Победители: %s." % ", ".join(winner_names))
 	if winner_team == "":
@@ -279,13 +275,11 @@ func _build_team_card(team_id: String, td: Dictionary, is_winner: bool) -> Panel
 	score_row.add_child(count_lbl)
 	box.add_child(score_row)
 
-	var formula_parts: Array[String] = ["Сумма за игроков: %d" % UiTexts.i(td.get("base_score", 0))]
 	var penalty := UiTexts.i(td.get("penalty", 0))
 	if penalty > 0:
-		formula_parts.append("штраф за смертельный удар: −%d" % penalty)
-	var formula := UiKit.wrap_label(" · ".join(formula_parts), 11, UiTheme.ORANGE if penalty > 0 else UiTheme.CREAM_DIM)
-	formula.tooltip_text = formula.text
-	box.add_child(formula)
+		var penalty_lbl := UiKit.wrap_label("Штраф за смертельный удар: −%d" % penalty, 11, UiTheme.ORANGE)
+		penalty_lbl.tooltip_text = penalty_lbl.text
+		box.add_child(penalty_lbl)
 	return card
 
 
@@ -297,8 +291,6 @@ func _build_players_panel(players: Array, names: Dictionary) -> PanelContainer:
 
 	var head := UiKit.hbox(8)
 	head.add_child(UiKit.label("Начисление очков чести", 15, UiTheme.GOLD_LIGHT, true))
-	head.add_child(UiKit.spacer(true))
-	head.add_child(UiKit.label("Итог = честь × множитель + бонус Даймё", 11, UiTheme.MUTED))
 	box.add_child(head)
 	box.add_child(UiKit.divider(Color(0.85, 0.66, 0.29, 0.24), 1))
 
@@ -449,7 +441,7 @@ func _build_you_panel(players: Array, names: Dictionary) -> PanelContainer:
 			me = raw_player
 			break
 	if me.is_empty():
-		box.add_child(UiKit.wrap_label("Итоги вашей роли появятся после завершения партии.", 13, UiTheme.CREAM_DIM))
+		box.add_child(UiKit.wrap_label("Нет данных.", 13, UiTheme.CREAM_DIM))
 		return panel
 
 	var role := UiTexts.s(me.get("role", ""))
@@ -493,31 +485,26 @@ func _build_you_panel(players: Array, names: Dictionary) -> PanelContainer:
 
 	var total := UiTexts.i(me.get("total", 0))
 	var score_row := UiKit.hbox(8)
-	score_row.add_child(UiKit.label("Ваш вклад:", 12, UiTheme.CREAM_DIM))
+	score_row.add_child(UiKit.label("Ваши очки:", 12, UiTheme.CREAM_DIM))
 	score_row.add_child(UiKit.spacer(true))
 	score_row.add_child(UiKit.label("%d %s" % [total, EventFormatter.plural(total, "очко", "очка", "очков")], 16, UiTheme.GOLD_LIGHT, true))
 	box.add_child(score_row)
-	var nm := UiTexts.s(me.get("name", names.get(_player_id, "")))
-	if nm != "":
-		var nm_lbl := UiKit.label("Игрок: %s" % nm, 11, UiTheme.MUTED)
-		nm_lbl.clip_text = true
-		box.add_child(nm_lbl)
 	return panel
 
 
 func _role_summary(role: String, team: String, me: Dictionary) -> String:
 	match role:
 		"shogun":
-			return "Сёгун возглавляет команду «Сёгун и Самураи». Она побеждает, если все Ниндзя и Ронины повержены. Честь Сёгуна удваивается."
+			return "Команда «Сёгун и Самураи» побеждает, когда повержены все Ниндзя и Ронины. Честь удваивается."
 		"samurai":
-			return "Самурай сражается за команду «Сёгун и Самураи». Она побеждает, если все Ниндзя и Ронины повержены. Честь Самурая удваивается."
+			return "Команда «Сёгун и Самураи» побеждает, когда повержены все Ниндзя и Ронины. Честь удваивается."
 		"ninja":
-			return "Ниндзя побеждают, когда повержены Сёгун и все Самураи. Честь Ниндзя умножается на число звёзд ниндзя, а лучший ниндзя получает больше."
+			return "Ниндзя побеждают, когда повержены Сёгун и все Самураи. Честь умножается на число звёзд."
 		"ronin":
-			return "Ронин играет сам за себя: его команда побеждает, если он единственный выживший (Мастер Меча) или набрал больше всех очков чести."
+			return "Ронин побеждает, если остался единственным выжившим или набрал больше всех чести."
 	if team == "hidden" or team == "":
-		return "Ваша роль и итоги команды подсчитаны сервером."
-	return "Итог вашей команды подсчитан по очкам чести её участников."
+		return "Итоги подсчитаны сервером."
+	return "Итог команды — сумма очков её участников."
 
 
 func _build_deadly_panel(players: Array, names: Dictionary) -> PanelContainer:
@@ -537,7 +524,7 @@ func _build_deadly_panel(players: Array, names: Dictionary) -> PanelContainer:
 	var dead_team := UiTexts.s(deadly.get("team", ""))
 	var defeated_name := UiTexts.s(names.get(defeated_id, "Игрок"), "Игрок")
 	var by_name := UiTexts.s(names.get(by_id, "Игрок"), "Игрок")
-	var text := "%s нанёс смертельный удар союзнику — %s. Команда «%s» оштрафована на %d %s." % [
+	var text := "%s победил союзника — %s. Команда «%s» оштрафована на %d %s." % [
 		by_name, defeated_name, UiTexts.team_name(dead_team), DEADLY_STRIKE_PENALTY,
 		EventFormatter.plural(DEADLY_STRIKE_PENALTY, "очко", "очка", "очков")
 	]
@@ -650,23 +637,23 @@ func _refresh_rematch() -> void:
 	if _rematch_requested:
 		_rematch_btn.disabled = true
 		_rematch_btn.text = "Реванш запрошен…"
-		_rematch_hint.text = "Ожидаем остальных игроков. Когда все подтвердят реванш, начнётся новая партия."
+		_rematch_hint.text = "Ожидаем остальных игроков."
 		_rematch_hint.add_theme_color_override("font_color", UiTheme.CREAM_DIM)
 	elif owner:
 		_rematch_btn.disabled = false
 		_rematch_btn.text = "Реванш"
-		_rematch_btn.tooltip_text = "Запросить реванш: новая партия начнётся, когда все игроки будут готовы."
-		_rematch_hint.text = "Вы владелец лобби: запросите реванш после готовности всех игроков."
+		_rematch_btn.tooltip_text = "Новая партия начнётся, когда все будут готовы."
+		_rematch_hint.text = "Реванш начнётся, когда все будут готовы."
 		_rematch_hint.add_theme_color_override("font_color", UiTheme.CREAM_DIM)
 	else:
 		_rematch_btn.disabled = true
 		_rematch_btn.text = "Реванш"
-		_rematch_btn.tooltip_text = "Запросить реванш может только владелец лобби."
+		_rematch_btn.tooltip_text = "Реванш запрашивает владелец лобби."
 		var owner_name := _owner_name()
 		if owner_name != "":
-			_rematch_hint.text = "Реванш запрашивает владелец лобби — %s. Дождитесь его решения или покиньте лобби." % owner_name
+			_rematch_hint.text = "Реванш запрашивает владелец лобби — %s." % owner_name
 		else:
-			_rematch_hint.text = "Реванш запрашивает владелец лобби. Дождитесь его решения или покиньте лобби."
+			_rematch_hint.text = "Реванш запрашивает владелец лобби."
 		_rematch_hint.add_theme_color_override("font_color", UiTheme.MUTED)
 
 
@@ -683,8 +670,8 @@ func _on_leave_pressed() -> void:
 		return
 	ui.modal_confirm(
 		"Покинуть лобби?",
-		"Вы выйдете из комнаты и вернётесь в главное меню. Ваше место освободится для других игроков.",
-		"Покинуть лобби",
+		"Вы вернётесь в главное меню.",
+		"Покинуть",
 		_do_leave,
 		"Остаться"
 	)

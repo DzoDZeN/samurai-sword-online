@@ -11,6 +11,8 @@ const DEFAULTS := {
 	"fullscreen": false,
 	"vsync": true,
 	"master_volume": 1.0,
+	"sfx_enabled": true,
+	"sfx_volume": 1.0,
 }
 
 var _data: Dictionary = {}
@@ -35,6 +37,7 @@ func load_settings() -> void:
 	if not _is_valid_port(_data["last_port"]):
 		_data["last_port"] = DEFAULTS["last_port"]
 	_data["master_volume"] = clampf(float(_data["master_volume"]), 0.0, 1.0)
+	_data["sfx_volume"] = clampf(float(_data["sfx_volume"]), 0.0, 1.0)
 
 
 func save_settings() -> void:
@@ -55,6 +58,8 @@ func get_value(key: String, default_value: Variant = null) -> Variant:
 
 
 func set_value(key: String, value: Variant, save_now: bool = true) -> void:
+	if key == "master_volume" or key == "sfx_volume":
+		value = clampf(float(value), 0.0, 1.0)
 	_data[key] = value
 	if key == "fullscreen":
 		apply_display()

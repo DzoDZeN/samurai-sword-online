@@ -57,38 +57,38 @@ const CARDS := {
 	"armor": {
 		"name": "Armor", "name_ru": "Броня", "type": "property", "effect": "armor",
 		"copies": 5, "difficulty": 0, "damage": 0,
-		"text_ru": "Каждая Armor перед вами повышает сложность атак на вас на 1.",
+		"text_ru": "Каждая «Броня» перед вами повышает сложность атак на вас на 1.",
 		"text_en": "Each Armor in front of you increases the difficulty of attacks against you by 1.",
 	},
 	"focus": {
 		"name": "Focus", "name_ru": "Сосредоточение", "type": "property", "effect": "focus",
 		"copies": 4, "difficulty": 0, "damage": 0,
-		"text_ru": "Вы можете сыграть на 1 карту Оружия в ход больше за каждую Focus.",
+		"text_ru": "Вы можете сыграть на 1 карту Оружия в ход больше за каждое «Сосредоточение».",
 		"text_en": "You may play 1 additional Weapon card per turn for each Focus.",
 	},
 	"fast_draw": {
 		"name": "Fast Draw", "name_ru": "Быстрое выхватывание", "type": "property", "effect": "fast_draw",
 		"copies": 4, "difficulty": 0, "damage": 0,
-		"text_ru": "Каждая Fast Draw перед вами: +1 ранение при попадании Оружием.",
+		"text_ru": "Каждое «Быстрое выхватывание» перед вами: +1 ранение при попадании Оружием.",
 		"text_en": "Each Fast Draw in front of you: +1 wound when a Weapon hits.",
 	},
 	"bushido": {
 		"name": "Bushido", "name_ru": "Бусидо", "type": "property", "effect": "bushido",
 		"copies": 2, "difficulty": 0, "damage": 0,
-		"text_ru": "Кладётся перед любым игроком. В начале его хода верхняя карта колоды сбрасывается: если это Оружие — сбросьте Оружие из руки и передайте Bushido игроку слева или потеряйте 1 честь и сбросьте Bushido; иначе Bushido передаётся игроку слева. В игре может быть только один Bushido.",
+		"text_ru": "Кладётся перед любым игроком. В начале его хода верхняя карта колоды сбрасывается: если это Оружие — сбросьте Оружие из руки и передайте «Бусидо» игроку слева или потеряйте 1 честь и сбросьте «Бусидо»; иначе «Бусидо» передаётся игроку слева. В игре может быть только одно «Бусидо».",
 		"text_en": "Play in front of any player. At the start of their turn, flip and discard the top deck card: if it is a Weapon, discard a Weapon from hand and pass Bushido left, or lose 1 Honor and discard Bushido; otherwise pass Bushido left. Only one Bushido can be in play.",
 	},
 	# --- Actions (43) ---
 	"parry": {
 		"name": "Parry", "name_ru": "Парирование", "type": "action", "effect": "parry",
 		"copies": 16, "difficulty": 0, "damage": 0,
-		"text_ru": "Ответ на атаку Оружием, нацеленную на вас, или на Battle Cry: атака не имеет эффекта. Нельзя играть в свой ход.",
+		"text_ru": "Ответ на атаку Оружием, нацеленную на вас, или на «Боевой клич»: атака не имеет эффекта. Нельзя играть в свой ход.",
 		"text_en": "Play in response to a Weapon attack against you or a Battle Cry: the attack has no effect. Cannot be played actively.",
 	},
 	"battle_cry": {
 		"name": "Battle Cry", "name_ru": "Боевой клич", "type": "action", "effect": "battle_cry",
 		"copies": 4, "difficulty": 0, "damage": 0,
-		"text_ru": "Каждый не беззащитный другой игрок (кроме Chiyome) выбирает: сыграть Parry (Hanzō может Оружием) или получить 1 ранение.",
+		"text_ru": "Каждый не беззащитный другой игрок (кроме Тиёмэ) выбирает: сыграть «Парирование» (Хандзо может Оружием) или получить 1 ранение.",
 		"text_en": "Each non-harmless other player (except Chiyome) chooses: play Parry (or Hanzō a Weapon) or take 1 wound.",
 	},
 	"breathing": {
@@ -100,7 +100,7 @@ const CARDS := {
 	"jujutsu": {
 		"name": "Jujutsu", "name_ru": "Дзюдзюцу", "type": "action", "effect": "jujutsu",
 		"copies": 4, "difficulty": 0, "damage": 0,
-		"text_ru": "Каждый не беззащитный другой игрок (кроме Chiyome) выбирает: сбросить Оружие из руки или получить 1 ранение.",
+		"text_ru": "Каждый не беззащитный другой игрок (кроме Тиёмэ) выбирает: сбросить Оружие из руки или получить 1 ранение.",
 		"text_en": "Each non-harmless other player (except Chiyome) chooses: discard a Weapon from hand or take 1 wound.",
 	},
 	"tea_ceremony": {
@@ -112,7 +112,7 @@ const CARDS := {
 	"daimyo": {
 		"name": "Daimyo", "name_ru": "Даймё", "type": "action", "effect": "daimyo",
 		"copies": 4, "difficulty": 0, "damage": 0,
-		"text_ru": "Сыграть: возьмите 2 карты. Если оставите Daimyo в руке до конца партии — +1 честь (не удваивается; у Ронина 0).",
+		"text_ru": "Сыграть: возьмите 2 карты. Если оставите «Даймё» в руке до конца партии — +1 честь (не удваивается; у Ронина 0).",
 		"text_en": "Play: draw 2 cards. If kept in hand at the end of the game: +1 Honor (not doubled; 0 for the Ronin).",
 	},
 	"diversion": {
@@ -124,7 +124,7 @@ const CARDS := {
 	"geisha": {
 		"name": "Geisha", "name_ru": "Гейша", "type": "action", "effect": "geisha",
 		"copies": 4, "difficulty": 0, "damage": 0,
-		"text_ru": "Выбранный игрок сбрасывает 1 карту Свойства перед собой (на ваш выбор, включая Bushido) или случайную карту из руки.",
+		"text_ru": "Выбранный игрок сбрасывает 1 карту Свойства перед собой (на ваш выбор, включая «Бусидо») или случайную карту из руки.",
 		"text_en": "Choose a player: they discard a Property in front of them (your choice, including Bushido) or a random card from hand.",
 	},
 }
@@ -151,8 +151,8 @@ const CHARACTERS := {
 		"text_en": "All other players attack you with difficulty +1.",
 	},
 	"chiyome": {
-		"name": "Chiyome", "name_ru": "Тиё́мэ", "resilience": 4,
-		"text_ru": "Вы получаете ранения только от карт Оружия. Battle Cry и Jujutsu на вас не действуют (вы не участвуете в их розыгрыше).",
+		"name": "Chiyome", "name_ru": "Тиёмэ", "resilience": 4,
+		"text_ru": "Вы получаете ранения только от карт Оружия. «Боевой клич» и «Дзюдзюцу» на вас не действуют (вы не участвуете в их розыгрыше).",
 		"text_en": "You only take wounds from Weapon cards. Battle Cry and Jujutsu do not affect you.",
 	},
 	"ginchiyo": {

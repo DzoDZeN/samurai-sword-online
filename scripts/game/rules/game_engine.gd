@@ -21,10 +21,14 @@ const GameRules = preload("res://scripts/game/rules/game_rules.gd")
 const CardEffects = preload("res://scripts/game/effects/card_effects.gd")
 const VictorySystem = preload("res://scripts/game/victory/victory_system.gd")
 
+## Safety fuse for chained automatic turn passes (a real game ends by Honor long before).
+const AUTO_PASS_FUSE := 512
+
 # Engine instance state (one instance is used per start_game / apply_action call).
 var state: GameState = null
 var rng: RandomNumberGenerator = null
 var events: Array = []
+var _auto_loop_active := false
 
 
 # =====================================================================================
@@ -260,7 +264,10 @@ func _execute_play_card(player_id: int, action: Dictionary) -> Dictionary:
 	var card: Variant = state.cards.get(card_uid, null)
 	if card == null or not player.has_card_in_hand(card_uid):
 		return _fail(NetworkProtocol.ERR_CARD_NOT_IN_HAND, NetworkProtocol.describe_error(NetworkProtocol.ERR_CARD_NOT_IN_HAND))
-	return CardEffects.play_card(self, player, action)
+	var outcome: Dictionary = CardEffects.play_card(self, player, action)
+	if outcome.get("ok", false) and state.pending.is_empty() and state.turn.phase == Enums.PHASE_PLAY:
+		_maybe_auto_end_play_phase()
+	return outcome
 
 
 func _execute_use_ability(player_id: int, action: Dictionary) -> Dictionary:
@@ -276,6 +283,8 @@ func _execute_use_ability(player_id: int, action: Dictionary) -> Dictionary:
 	player.resilience -= 1
 	emit_event(Events.RESILIENCE_DISCARDED, {"player_id": player_id, "amount": 1, "resilience_left": player.resilience})
 	draw_cards(player_id, 1)
+	if state.pending.is_empty() and state.turn.phase == Enums.PHASE_PLAY:
+		_maybe_auto_end_play_phase()
 	return _ok()
 
 
@@ -409,6 +418,35 @@ func _start_play_phase(player_id: int) -> void:
 		return
 	state.turn.phase = Enums.PHASE_PLAY
 	emit_event(Events.PHASE_CHANGED, {"player_id": player_id, "phase": Enums.PHASE_PLAY})
+	_maybe_auto_end_play_phase()
+
+
+## [И] Auto-pass (docs/game-rules.md §3.3): while the active player is in the
+## Play phase, has nothing pending and has no legal Play action (no playable
+## card and no usable ability), end their turn immediately. If the hand is over
+## the limit the turn goes to Discard (the player still chooses the discards);
+## otherwise the next player's turn begins and the check repeats. The loop is
+## iterative and guarded by AUTO_PASS_FUSE so a pathological state cannot hang.
+func _maybe_auto_end_play_phase() -> void:
+	if _auto_loop_active or state.is_finished():
+		return
+	_auto_loop_active = true
+	var passes := 0
+	while not state.is_finished() and state.pending.is_empty() and state.turn.phase == Enums.PHASE_PLAY:
+		var active_id: int = state.turn.active_player_id
+		var player = state.players[active_id]
+		if GameRules.has_play_option(state, player):
+			break
+		passes += 1
+		if passes > AUTO_PASS_FUSE:
+			break
+		emit_event(Events.TURN_AUTO_PASSED, {"player_id": active_id})
+		if player.hand.size() > GameRules.HAND_LIMIT:
+			state.turn.phase = Enums.PHASE_DISCARD
+			emit_event(Events.PHASE_CHANGED, {"player_id": active_id, "phase": Enums.PHASE_DISCARD})
+			break
+		finish_turn()
+	_auto_loop_active = false
 
 
 # =====================================================================================
@@ -625,7 +663,7 @@ func _respond_parry(player, ctx: Dictionary, decision: String, card_uid: int) ->
 				return _fail(NetworkProtocol.ERR_CARD_NOT_IN_HAND, NetworkProtocol.describe_error(NetworkProtocol.ERR_CARD_NOT_IN_HAND))
 			var c1: Variant = state.cards.get(card_uid, null)
 			if c1 == null or c1.effect() != Enums.EFFECT_PARRY:
-				return _fail(NetworkProtocol.ERR_INVALID_DECISION, "Эта карта не является Parry.")
+				return _fail(NetworkProtocol.ERR_INVALID_DECISION, "Эта карта не является «Парированием».")
 		Enums.DECISION_WEAPON_PARRY:
 			if player.character != Enums.CHAR_HANZO:
 				return _fail(NetworkProtocol.ERR_INVALID_DECISION, "Только Хандзо может парировать Оружием.")
@@ -645,6 +683,7 @@ func _respond_parry(player, ctx: Dictionary, decision: String, card_uid: int) ->
 	state.pending = {}
 	if decision == Enums.DECISION_DECLINE:
 		resolve_attack_hit(ctx)
+		_maybe_auto_end_play_phase()
 		return _ok()
 	var is_weapon_parry: bool = decision == Enums.DECISION_WEAPON_PARRY
 	var played_ref: Dictionary = state.card_ref(card_uid)
@@ -657,6 +696,7 @@ func _respond_parry(player, ctx: Dictionary, decision: String, card_uid: int) ->
 		"reason": Events.DISCARD_WEAPON_PARRY if is_weapon_parry else Events.DISCARD_PARRY,
 	})
 	resolve_attack_parried(ctx)
+	_maybe_auto_end_play_phase()
 	return _ok()
 
 
@@ -676,7 +716,7 @@ func _respond_group(player, ctx: Dictionary, decision: String, card_uid: int, pe
 				return _fail(NetworkProtocol.ERR_CARD_NOT_IN_HAND, NetworkProtocol.describe_error(NetworkProtocol.ERR_CARD_NOT_IN_HAND))
 			var c1: Variant = state.cards.get(card_uid, null)
 			if c1 == null or c1.effect() != Enums.EFFECT_PARRY:
-				return _fail(NetworkProtocol.ERR_INVALID_DECISION, "Эта карта не является Parry.")
+				return _fail(NetworkProtocol.ERR_INVALID_DECISION, "Эта карта не является «Парированием».")
 			played_ref = c1.ref()
 		Enums.DECISION_WEAPON_PARRY:
 			if not is_battle_cry:
@@ -698,7 +738,7 @@ func _respond_group(player, ctx: Dictionary, decision: String, card_uid: int, pe
 				return _fail(NetworkProtocol.ERR_CARD_NOT_IN_HAND, NetworkProtocol.describe_error(NetworkProtocol.ERR_CARD_NOT_IN_HAND))
 			var c3: Variant = state.cards.get(card_uid, null)
 			if c3 == null or not c3.is_weapon():
-				return _fail(NetworkProtocol.ERR_INVALID_DECISION, "Для ответа на Jujutsu нужно сбросить карту Оружия из руки.")
+				return _fail(NetworkProtocol.ERR_INVALID_DECISION, "Для ответа на «Дзюдзюцу» нужно сбросить карту Оружия из руки.")
 			played_ref = c3.ref()
 		_:
 			return _fail(NetworkProtocol.ERR_INVALID_DECISION, NetworkProtocol.describe_error(NetworkProtocol.ERR_INVALID_DECISION))
@@ -736,6 +776,8 @@ func _respond_group(player, ctx: Dictionary, decision: String, card_uid: int, pe
 			"actor_id": int(queue[0]),
 			"ctx": {"source_id": source_id, "card_uid": int(ctx.get("card_uid", -1)), "queue": queue},
 		}
+	if state.pending.is_empty():
+		_maybe_auto_end_play_phase()
 	return _ok()
 
 
@@ -748,7 +790,7 @@ func _respond_bushido(player, ctx: Dictionary, decision: String, card_uid: int) 
 				return _fail(NetworkProtocol.ERR_CARD_NOT_IN_HAND, NetworkProtocol.describe_error(NetworkProtocol.ERR_CARD_NOT_IN_HAND))
 			var c: Variant = state.cards.get(card_uid, null)
 			if c == null or not c.is_weapon():
-				return _fail(NetworkProtocol.ERR_INVALID_DECISION, "Для передачи Bushido нужно сбросить карту Оружия из руки.")
+				return _fail(NetworkProtocol.ERR_INVALID_DECISION, "Для передачи «Бусидо» нужно сбросить карту Оружия из руки.")
 			weapon_ref = c.ref()
 		Enums.DECISION_LOSE_HONOR:
 			pass

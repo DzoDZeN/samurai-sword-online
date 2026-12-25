@@ -89,7 +89,7 @@ python tools/run_integration_tests.py --list # 4 интеграционных с
 .\tools\run_all_tests.ps1                  # то же в PowerShell
 ```
 
-Ожидаемые сводки: `UNIT TESTS: 10 suites, ... 0 failures`, `NETWORK TESTS: 14/14 passed`,
+Ожидаемые сводки: `UNIT TESTS: 11 suites, ... 0 failures`, `NETWORK TESTS: 14/14 passed`,
 `INTEGRATION TESTS: 4/4 passed`, `UI MOCK SMOKE: 14/14 screens passed`.
 
 Предпросмотр UI без сервера:
@@ -99,13 +99,14 @@ python tools/ui_preview.py --screen table --state discard
 python tools/ui_preview.py --screen pending --pending battle_cry
 python tools/ui_preview.py --screen result --state swordmaster
 python tools/ui_preview.py --screen menu --state rules
+python tools/ui_preview.py --screen menu --state reference
 ```
 
 Перегенерация оригинальной графики и звуков (детерминированно, stdlib Python;
 после этого — `--import`):
 
 ```powershell
-python tools/generate_ui_art.py         # арт карт, портреты персонажей, эмблема WINLINE
+python tools/generate_ui_art.py         # арт карт, портреты персонажей, логотип WINLINE
 python tools/generate_sound_effects.py  # 14 WAV-эффектов в assets/audio/sfx
 ```
 

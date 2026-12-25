@@ -161,8 +161,11 @@ PowerShell-обёртка: `.\tools\ui_preview.ps1 --screen pending --pending pa
 `--ui-mock-pending=`, `--ui-mock-state=`, `--ui-mock-select=`,
 `--ui-mock-shot=<path>`, `--ui-mock-exit`. В `--headless` режим выходит сам
 через несколько кадров; ошибки/утечки (`ObjectDB instances leaked`,
-`SCRIPT ERROR`) недопустимы. Например, окно с открытыми правилами:
-`godot --path . --ui-mock=menu --ui-mock-state=rules --ui-mock-shot=rules.png`.
+`SCRIPT ERROR`) недопустимы. Например, окно с открытыми правилами или
+справочником персонажей и множителей:
+`godot --path . --ui-mock=menu --ui-mock-state=rules --ui-mock-shot=rules.png`,
+`godot --path . --ui-mock=menu --ui-mock-state=reference --ui-mock-shot=reference.png`.
+Состояния меню: `rules`, `reference` (или `characters`), `settings`.
 
 ### 5.1. Графика и звук UI
 
@@ -178,13 +181,17 @@ python tools/generate_sound_effects.py # assets/audio/sfx/*.wav (14 эффект
   в `CardView`, сбросе и подсказках.
 - `assets/ui/characters/<char_id>.svg` — медальоны персонажей (200×200) для мест
   игроков и экрана результата.
-- `assets/ui/winline_mark.svg` — оригинальная эмблема-печать WINLINE (64×64);
-  в матче выводится полупрозрачной плашкой в правом верхнем углу поля.
+- `assets/ui/winline_mark.svg` — логотип WINLINE (240×72): тёмно-синяя/чёрная
+  капсула с оранжевой обводкой, оранжевым кругом справа и белой жирной
+  курсивной надписью; в матче выводится в правом верхнем углу поля.
 - `assets/audio/sfx/*.wav` — 22.05 кГц, 16-bit mono: клики/наведение UI,
   карты, удар/парирование, ранение, лечение, честь, смена хода, гонг старта,
-  победа/поражение, ошибка. Проигрываются `scripts/ui/sfx_manager.gd` (пул
-  `AudioStreamPlayer` в `UIManager`); громкость следует существующему слайдеру
-  «Громкость» (шина Master). В `--headless` звук не воспроизводится.
+  победа/поражение, ошибка. Генерируются процедурно и нормализуются по RMS
+  (`BASE_VOLUME_DB` в `tools/generate_sound_effects.py`), проигрываются
+  `scripts/ui/sfx_manager.gd` (пул `AudioStreamPlayer` в `UIManager`).
+  В `Settings` хранятся `sfx_enabled` и `sfx_volume`; общая громкость следует
+  шине Master. Диалог «Настройки» открывается из меню и кнопкой «Звук» на
+  столе. В `--headless` звук не воспроизводится.
 
 После перегенерации ассетов выполните `godot --headless --path . --import`.
 
@@ -208,7 +215,7 @@ python tools/run_all_tests.py --list
 
 | Шаг | Что делает | Ориентир по времени | Сводка |
 |---|---|---|---|
-| `unit` | `godot --headless --path . --script res://tests/unit/run_unit_tests.gd` (10 наборов) | ~1 с | `UNIT TESTS: 10 suites, 60884 checks, 0 failures, ...` |
+| `unit` | `godot --headless --path . --script res://tests/unit/run_unit_tests.gd` (11 наборов) | ~1 с | `UNIT TESTS: 11 suites, 51570 checks, 0 failures, ...` |
 | `network` | `tests/network/run_network_tests.py`: реальный headless-сервер + headless-боты, 14 сценариев | ~1–2 мин | `NETWORK TESTS: 14/14 passed, ...` |
 | `integration` | `tests/integration/run_integration_tests.py`: 1 сервер + ≥2 отдельных клиентских процесса, 4 сценария | ~11 с | `INTEGRATION TESTS: 4/4 passed, ...` |
 | `ui` | 14 headless-прогонов mock-экранов (см. §5) | ~14 с | `UI MOCK SMOKE: 14/14 screens passed` |

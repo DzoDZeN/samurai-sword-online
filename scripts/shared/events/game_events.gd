@@ -24,6 +24,7 @@ const BUSHIDO_FLIPPED := "bushido_flipped"
 const BUSHIDO_PASSED := "bushido_passed"
 const BUSHIDO_DISCARDED := "bushido_discarded"
 const DECK_RESHUFFLED := "deck_reshuffled"
+const TURN_AUTO_PASSED := "turn_auto_passed"
 const TURN_ENDED := "turn_ended"
 const GAME_FINISHED := "game_finished"
 

@@ -32,20 +32,20 @@ static func parse(action: Variant) -> Dictionary:
 	match action_type:
 		Enums.ACTION_PLAY_CARD:
 			if not _is_int(src.get("card_uid", null)):
-				return _fail(NetworkProtocol.ERR_INVALID_PAYLOAD, "Не указан card_uid.")
+				return _fail(NetworkProtocol.ERR_INVALID_PAYLOAD, "Не указан идентификатор карты.")
 			out["card_uid"] = int(src["card_uid"])
 			var target_raw: Variant = src.get("target_id", -1)
 			if not _is_int(target_raw):
-				return _fail(NetworkProtocol.ERR_INVALID_PAYLOAD, "Некорректный target_id.")
+				return _fail(NetworkProtocol.ERR_INVALID_PAYLOAD, "Некорректная цель.")
 			out["target_id"] = int(target_raw)
 			if src.has("mode") and src["mode"] != null:
 				var mode_raw: Variant = src["mode"]
 				if typeof(mode_raw) != TYPE_STRING or not (str(mode_raw) in ["hand", "property"]):
-					return _fail(NetworkProtocol.ERR_INVALID_PAYLOAD, "Некорректный режим Geisha.")
+					return _fail(NetworkProtocol.ERR_INVALID_PAYLOAD, "Некорректный выбор для «Гейши».")
 				out["mode"] = str(mode_raw)
 			if src.has("property_uid") and src["property_uid"] != null:
 				if not _is_int(src["property_uid"]):
-					return _fail(NetworkProtocol.ERR_INVALID_PAYLOAD, "Некорректный property_uid.")
+					return _fail(NetworkProtocol.ERR_INVALID_PAYLOAD, "Некорректный идентификатор свойства.")
 				out["property_uid"] = int(src["property_uid"])
 		Enums.ACTION_USE_ABILITY:
 			var ability_raw: Variant = src.get("ability", null)
@@ -56,7 +56,7 @@ static func parse(action: Variant) -> Dictionary:
 			pass
 		Enums.ACTION_DISCARD_CARD:
 			if not _is_int(src.get("card_uid", null)):
-				return _fail(NetworkProtocol.ERR_INVALID_PAYLOAD, "Не указан card_uid.")
+				return _fail(NetworkProtocol.ERR_INVALID_PAYLOAD, "Не указан идентификатор карты.")
 			out["card_uid"] = int(src["card_uid"])
 		Enums.ACTION_RESPOND:
 			var decision_raw: Variant = src.get("decision", null)
@@ -67,7 +67,7 @@ static func parse(action: Variant) -> Dictionary:
 			if uid_raw == null:
 				uid_raw = -1
 			if not _is_int(uid_raw):
-				return _fail(NetworkProtocol.ERR_INVALID_PAYLOAD, "Некорректный card_uid.")
+				return _fail(NetworkProtocol.ERR_INVALID_PAYLOAD, "Некорректный идентификатор карты.")
 			out["card_uid"] = int(uid_raw)
 		_:
 			return _fail(NetworkProtocol.ERR_UNKNOWN_ACTION, NetworkProtocol.describe_error(NetworkProtocol.ERR_UNKNOWN_ACTION))

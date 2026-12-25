@@ -230,6 +230,12 @@ func modal_choice(title_text: String, text: String, options: Array, on_choose: C
 	_modal_host.call("open_choice", title_text, text, options, on_choose, cancel_text)
 
 
+func modal_custom(title_text: String, content: Control, buttons: Array, on_button: Callable = Callable(), min_width: float = 560.0) -> void:
+	if _modal_host == null:
+		return
+	_modal_host.call("open_custom", title_text, content, buttons, on_button, min_width)
+
+
 func close_modal() -> void:
 	if _modal_host != null and _modal_host.has_method("is_open") and bool(_modal_host.call("is_open")):
 		_modal_host.call("close")
@@ -460,6 +466,14 @@ func _play_sfx(snd_name: String, volume_db: float = 0.0, pitch: float = 1.0, min
 	if _sfx == null:
 		return
 	_sfx.call("play", snd_name, volume_db, pitch, min_interval_ms)
+
+
+## Plays a single sound immediately (no repeat throttling). Used by the settings
+## dialog to preview the chosen effects volume.
+func play_ui_sound(snd_name: String, volume_db: float = 0.0) -> void:
+	if _sfx == null:
+		return
+	_sfx.call("play", snd_name, volume_db, 1.0, 0)
 
 
 func _local_player_id() -> int:

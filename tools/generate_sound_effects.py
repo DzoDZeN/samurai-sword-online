@@ -83,17 +83,50 @@ def fade_edges(buf: list[float], fade_in: float = 0.002, fade_out: float = 0.012
         buf[len(buf) - 1 - i] *= i / max(1, n_out)
 
 
-def normalize(buf: list[float], peak: float = 0.86) -> list[float]:
+# Target RMS per effect (linear, 0..1). Loudness is matched by RMS rather than
+# peak so a short click and a long gong do not sit at wildly different levels;
+# the remaining level differences are trimmed in SfxManager.BASE_VOLUME_DB.
+TARGET_RMS = {
+    "ui_click": 0.085,
+    "ui_hover": 0.032,
+    "card_play": 0.085,
+    "card_draw": 0.060,
+    "sword_slash": 0.085,
+    "parry_clang": 0.085,
+    "wound": 0.100,
+    "heal": 0.090,
+    "honor": 0.085,
+    "turn": 0.100,
+    "gong": 0.040,
+    "victory": 0.085,
+    "defeat": 0.085,
+    "error": 0.100,
+}
+# Ceiling for the normalised peak, leaving headroom for the per-sound mix gain
+# applied at playback time.
+PEAK_LIMIT = 0.55
+
+
+def rms_level(buf: list[float]) -> float:
+    if not buf:
+        return 0.0
+    return math.sqrt(sum(x * x for x in buf) / len(buf))
+
+
+def normalize(buf: list[float], target_rms: float, peak_limit: float = PEAK_LIMIT) -> list[float]:
+    level = rms_level(buf)
     top = max((abs(x) for x in buf), default=0.0)
-    if top < 1e-6:
+    if level < 1e-6 or top < 1e-6:
         return buf
-    k = peak / top
+    k = target_rms / level
+    if top * k > peak_limit:
+        k = peak_limit / top
     return [x * k for x in buf]
 
 
-def write_wav(path: Path, buf: list[float]) -> None:
+def write_wav(path: Path, buf: list[float], target_rms: float) -> None:
     fade_edges(buf)
-    data = normalize(buf)
+    data = normalize(buf, target_rms)
     path.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(path), "wb") as wav:
         wav.setnchannels(1)
@@ -119,8 +152,16 @@ def sfx_ui_click() -> list[float]:
 
 
 def sfx_ui_hover() -> list[float]:
-    buf = buffer(0.07)
-    mix(buf, 0.0, 0.07, lambda t, p: 0.26 * math.sin(TAU * 2200.0 * t) * math.exp(-t * 72.0))
+    # Soft, low-mid "tock": a gently falling sine with a short attack and a
+    # rounded decay. No bright high-frequency partials (they felt harsh).
+    buf = buffer(0.095)
+
+    def env(t: float) -> float:
+        attack = min(1.0, t / 0.008)
+        return attack * math.exp(-t * 34.0)
+
+    mix(buf, 0.0, 0.095, lambda t, p: 0.62 * math.sin(TAU * (560.0 + 95.0 * math.exp(-t * 28.0)) * t) * env(t))
+    mix(buf, 0.0, 0.095, lambda t, p: 0.16 * math.sin(TAU * (280.0 + 40.0 * math.exp(-t * 28.0)) * t) * env(t))
     return buf
 
 
@@ -251,7 +292,7 @@ SOUNDS = {
 
 def main() -> int:
     for name, fn in SOUNDS.items():
-        write_wav(OUT_DIR / f"{name}.wav", fn())
+        write_wav(OUT_DIR / f"{name}.wav", fn(), TARGET_RMS[name])
     print(f"Generated {len(SOUNDS)} sound effects -> {OUT_DIR}")
     return 0
 
