@@ -34,6 +34,7 @@ var in_game: bool = false
 var session_state: String = SESSION_NONE
 var last_join_params: Dictionary = {}
 var session_id: String = ""
+var is_admin: bool = false
 var resume_token: String = ""
 
 var _conn = null
@@ -83,7 +84,7 @@ func _ensure_initialized() -> void:
 # Commands (UI -> server)
 # ---------------------------------------------------------------------------
 
-func connect_to_server(address: String, port: int, player_name: String, password: String, resume: bool = true) -> void:
+func connect_to_server(address: String, port: int, player_name: String, password: String, resume: bool = true, admin_password: String = "") -> void:
 	_ensure_initialized()
 	_leaving = false
 	if _conn.get_state() != ConnectionManager.STATE_IDLE:
@@ -94,11 +95,12 @@ func connect_to_server(address: String, port: int, player_name: String, password
 		"port": port,
 		"player_name": player_name,
 		"password": password,
+		"admin_password": admin_password,
 	}
 	var resume_info: Variant = null
 	if resume and resume_token != "" and player_id > 0:
 		resume_info = {"player_id": player_id, "token": resume_token}
-	_conn.start_connection(address, port, player_name, password, resume_info)
+	_conn.start_connection(address, port, player_name, password, resume_info, admin_password)
 
 
 func disconnect_from_server() -> void:
@@ -132,6 +134,12 @@ func request_kick_all() -> void:
 	if not _can_send():
 		return
 	Net.send_to_server(NetworkProtocol.C2S_KICK_ALL, {}, session_id, 0)
+
+
+func request_kick_player(player_id: int) -> void:
+	if not _can_send() or player_id <= 0:
+		return
+	Net.send_to_server(NetworkProtocol.C2S_KICK_PLAYER, {"player_id": player_id}, session_id, 0)
 
 
 func request_state() -> void:
@@ -225,6 +233,7 @@ func _handle_join_accepted(payload: Dictionary) -> void:
 	var lb: Variant = payload.get("lobby", null)
 	if typeof(lb) == TYPE_DICTIONARY:
 		lobby = (lb as Dictionary).duplicate(true)
+	_update_admin_from_lobby()
 	replica.clear()
 	result = {}
 	replica.set_result({})
@@ -302,6 +311,7 @@ func _on_lobby_updated(payload: Dictionary) -> void:
 	if typeof(lb) != TYPE_DICTIONARY:
 		return
 	lobby = (lb as Dictionary).duplicate(true)
+	_update_admin_from_lobby()
 	var ls := str(lobby.get("state", NetworkProtocol.LOBBY_STATE_LOBBY))
 	if ls == NetworkProtocol.LOBBY_STATE_LOBBY or ls == NetworkProtocol.LOBBY_STATE_FINISHED:
 		if session_state == SESSION_IN_GAME:
@@ -320,7 +330,8 @@ func _on_player_left(payload: Dictionary) -> void:
 	var pid := int(payload.get("player_id", 0))
 	if player_id > 0 and pid == player_id:
 		if reason == "kicked":
-			_handle_self_kicked()
+			var was_in_game: bool = in_game or session_state == SESSION_IN_GAME
+			_handle_self_kicked(was_in_game)
 		return
 	var text := "%s покинул комнату." % player_name
 	if reason == "disconnected":
@@ -330,8 +341,8 @@ func _on_player_left(payload: Dictionary) -> void:
 	notice.emit(text, "info")
 
 
-func _handle_self_kicked() -> void:
-	var msg := "Вас исключили из лобби."
+func _handle_self_kicked(was_in_game: bool = false) -> void:
+	var msg := "Вас исключили из игры." if was_in_game else "Вас исключили из лобби."
 	_leaving = false
 	clear_resume()
 	if _conn != null:
@@ -439,6 +450,7 @@ func _on_session_reset(payload: Dictionary) -> void:
 		lobby = (lb as Dictionary).duplicate(true)
 	else:
 		lobby = {}
+	_update_admin_from_lobby()
 	session_reset.emit()
 	lobby_changed.emit(lobby)
 
@@ -488,6 +500,15 @@ func _reset_session_views() -> void:
 	result = {}
 	session_state = SESSION_NONE
 	in_game = false
+	is_admin = false
+
+
+func _update_admin_from_lobby() -> void:
+	var you: Variant = lobby.get("you", null)
+	if typeof(you) == TYPE_DICTIONARY:
+		is_admin = bool((you as Dictionary).get("is_admin", false))
+	else:
+		is_admin = false
 
 
 func _mark_replica_connected(pid: int, connected: bool) -> void:

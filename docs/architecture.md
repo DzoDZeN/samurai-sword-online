@@ -54,6 +54,8 @@
 | env | `SS_PORT` / `--port=` | `24500` | UDP-порт |
 | env | `SS_INVITE_PASSWORD` | — | пригласительный пароль (если пуст — вход без пароля) |
 | env / файл | `SS_INVITE_PASSWORD_FILE` / `--password-file=` | — | файл с паролем (одна строка) |
+| env | `SS_ADMIN_PASSWORD` | — | пароль входа администратора (если пуст — админ-вход отключён: `ADMIN_DISABLED`) |
+| env / файл | `SS_ADMIN_PASSWORD_FILE` / `--admin-password-file=` | — | файл с паролем администратора (одна строка; приоритет над `SS_ADMIN_PASSWORD`) |
 | env | `SS_GRACE_SECONDS` / `--grace=` | `120` | тайм-аут переподключения в игре, с |
 | env | `SS_SEED` / `--seed=` | случайный | зерно RNG партии (для воспроизводимости/тестов) |
 | env / арг | `SS_VERBOSE=1` / `--verbose` | выкл. | подробные логи |
@@ -61,9 +63,13 @@
 | env | `SS_JOIN_RATE_WINDOW` / `--join-rate-window=` | `60` | окно рейт-лимита JOIN, с |
 | env | `SS_JOIN_TIMEOUT` / `--join-timeout=` | `10` | таймаут ожидания `JOIN_REQUEST` после подключения peer'а, с |
 
-Пароль никогда не печатается в лог; логируется только `invite_password=set|not_set`.
-`SS_INVITE_PASSWORD_FILE`/`--password-file=` имеет приоритет над `SS_INVITE_PASSWORD`
-(файл — первая строка; хвостовой `\r` отбрасывается).
+Пароли никогда не печатаются в лог; логируется только `invite_password=set|not_set`
+и `admin_password=set|not_set`. `SS_INVITE_PASSWORD_FILE`/`--password-file=` имеет
+приоритет над `SS_INVITE_PASSWORD`, `SS_ADMIN_PASSWORD_FILE`/`--admin-password-file=` —
+над `SS_ADMIN_PASSWORD` (файл — первая строка; хвостовой `\r` отбрасывается).
+Вход администратора (`JOIN_REQUEST.payload.admin_password`) не требует пригласительного
+пароля, даёт флаг `is_admin` и владение лобби; при пустом `SS_ADMIN_PASSWORD` возвращает
+`ADMIN_DISABLED`.
 
 ## 3. GameCore
 
@@ -71,7 +77,7 @@
 
 | Файл | Назначение |
 |---|---|
-| `core/card_catalog.gd` | данные: `CARDS` (id → {name, type, effect, copies, difficulty, damage, text_ru, text_en, …}), `CHARACTERS`, `ROLES`, `ROLE_SETS`, `MULTIPLIERS`, `initial_hand_size`, `honor_setup`, `build_initial_deck(rng)`. Единственное место для добавления/правки карт. |
+| `core/card_catalog.gd` | данные: `CARDS` (id → {name, type, effect, copies, difficulty, damage, text_ru, text_en, …}), `CHARACTERS`, `ROLES`, `ROLE_SETS`, `HONOR_SETUP`, `HAND_SIZES`, `multiplier`, `initial_hand_size`, `starting_honor`, `build_initial_deck(rng)`. Единственное место для добавления/правки карт; `ROLE_SETS[1..2]`/`HONOR_SETUP[1..2]` — тестовые партии админа (`[И]`). |
 | `core/card.gd` | экземпляр карты: `uid`, `def`; хелперы `is_weapon()`, `is_property()`, … |
 | `core/deck.gd` | колода: `cards` (верх — в конце массива), `draw()`, `shuffle(rng)`, `is_empty()`, `size()`. |
 | `core/player_state.gd` | состояние игрока: роль, звёзды, команда, персонаж, `resilience`, `honor`, `hand` (uid), `in_play` (uid), `connected`, `weapons_played`. |
@@ -82,14 +88,14 @@
 | `rules/game_rules.gd` | чистые правила-запросы: `is_harmless`, `difficulty`, `max_weapon_plays`, `count_in_play`, `formula`; функции, не меняющие состояние. |
 | `effects/card_effects.gd` | обработчики эффектов карт/способностей (вызываются движком после валидации). |
 | `victory/victory_system.gd` | `check_honor_end`, `check_swordmaster`, `build_result` — подсчёт очков, победитель, Deadly Strike. |
-| `rules/game_engine.gd` | **фасад**: `start_game(players, rng) -> GameState`, `apply_action(state, player_id, action, rng) -> Dictionary`. Вся валидация — до мутации состояния. |
+| `rules/game_engine.gd` | **фасад**: `start_game(players, rng, allow_fewer_players=false) -> GameState`, `apply_action(state, player_id, action, rng) -> Dictionary`. Вся валидация — до мутации состояния. |
 
 ### 3.1. Публичный контракт GameEngine
 
 ```gdscript
 # players: Array[Dictionary] [{ "player_id": int, "name": String }, ...] в порядке мест (seat = индекс)
-#          количество: MIN_PLAYERS..MAX_PLAYERS (3..7)
-static func start_game(players: Array, rng: RandomNumberGenerator) -> Dictionary
+#          количество: MIN_PLAYERS..MAX_PLAYERS (3..7); при allow_fewer_players=true — 1..7 (тестовая партия админа, docs/game-rules.md §11.1)
+static func start_game(players: Array, rng: RandomNumberGenerator, allow_fewer_players: bool = false) -> Dictionary
 # -> { "state": GameState, "events": Array, "ok": bool, "code": String }
 
 static func apply_action(state, player_id: int, action: Dictionary, rng: RandomNumberGenerator) -> Dictionary
@@ -204,10 +210,10 @@ static func get_pending_options(state, player_id: int) -> Array
 |---|---|
 | `server_bootstrap.gd` | Корень `server_main.tscn`. Читает конфигурацию (env/args), создаёт `ServerSession`, запускает его, обрабатывает корректное завершение (лог, `Net.close()`), пишет итоговый статус. |
 | `server_session.gd` | Транспорт и «внешний контур»: `Net.host_server(port, MAX_PLAYERS + 2)`; учёт peer'ов (ip, время подключения, число нарушений, признак входа); таймаут JOIN; рейт-лимит JOIN по IP; разбор конвертов; маршрутизация `JOIN_REQUEST` → `SessionController.handle_join_request`, остальных сообщений → `SessionController.handle_message`; отправка (`send_to_player`, `send_to_peer`, `broadcast`) через `Net`; логирование подключений/отключений/ошибок. Отключение при `JOIN_REJECTED` и `TOO_MANY_VIOLATIONS` отложено на `KICK_DELAY_SECONDS` (0.5 с, `_kick_if_kicked`), чтобы reliable-сообщение успело дойти до клиента; peer при этом помечается `kicked` и его дальнейшие сообщения игнорируются. `kick_peer_delayed(peer_id)` используется и при исключении игроков из лобби (`KICK_ALL`). |
-| `session_controller.gd` | Жизненный цикл **единственной** комнаты: `LOBBY → IN_GAME → FINISHED → LOBBY`. Хранит `state`, `session_id`, `lobby_revision`, `owner`. Делегирует: `PlayerRegistry` (участники), `LobbyController` (ready/условия старта/`LobbyView`), `GameServerController` (матч). Обрабатывает join/leave/disconnect/resume, таймеры переподключения, `START_GAME`, `REMATCH_REQUEST`, `KICK_ALL`, `REQUEST_GAME_STATE`. Никаких коллекций комнат. |
-| `player_registry.gd` | `player_id ↔ peer_id`, имя, seat, ready, connected, `is_owner`, `resume_token` (случайный, 32 hex-символа, `crypto`), `token_expires`; поиск по peer/player_id/имени (case-insens), выдача player_id (монотонный счётчик), выбор нового владельца. |
-| `lobby_controller.gd` | Логика лобби: `set_ready`, `all_ready`, `can_start(player_id)`, `can_kick_all(player_id)`, `build_lobby_view(player_id)`, сброс готовности. |
-| `game_server_controller.gd` | Один матч: `start_match(players, rng)` → `GameEngine.start_game`; обработка игровых запросов: проверка `expected_state_revision`, дедупликация `request_id` (кэш 64), вызов `GameEngine.apply_action`, рассылка `GAME_STATE_UPDATED`/`GAME_FINISHED` с персональными view; `REQUEST_GAME_STATE` → `GAME_STATE`; `get_result()`, `clear()`. |
+| `session_controller.gd` | Жизненный цикл **единственной** комнаты: `LOBBY → IN_GAME → FINISHED → LOBBY`. Хранит `state`, `session_id`, `lobby_revision`, `owner`. Делегирует: `PlayerRegistry` (участники), `LobbyController` (ready/условия старта/`LobbyView`), `GameServerController` (матч). Обрабатывает join/leave/disconnect/resume, админ-вход (`admin_password` → `is_admin`, `ADMIN_PASSWORD_INCORRECT`/`ADMIN_DISABLED`), таймеры переподключения, `START_GAME` (для админа — 1–7 без готовности), `REMATCH_REQUEST`, `KICK_ALL`, `KICK_PLAYER` (в LOBBY/FINISHED — удаление; в IN_GAME — `GAME_ABORTED reason="player_kicked"` и возврат в LOBBY), `REQUEST_GAME_STATE`. Никаких коллекций комнат. |
+| `player_registry.gd` | `player_id ↔ peer_id`, имя, seat, ready, connected, `is_owner`, `is_admin`, `resume_token` (случайный, 32 hex-символа, `crypto`), `token_expires`; поиск по peer/player_id/имени (case-insens), выдача player_id (монотонный счётчик), выбор нового владельца (`reassign_owner`: подключённый админ, иначе первый по seat). |
+| `lobby_controller.gd` | Логика лобби: `set_ready`, `all_ready`, `can_start(player_id)` (админ-владелец: 1–7 без готовности; обычный владелец: 3–7 и все ready), `can_kick_all(player_id)`, `can_kick_player(player_id, target_id)` (только админ, цель существует, не он сам), `build_lobby_view(player_id)` (включает `you.is_admin`), сброс готовности. |
+| `game_server_controller.gd` | Один матч: `start_match(players, rng, allow_fewer_players=false)` → `GameEngine.start_game`; обработка игровых запросов: проверка `expected_state_revision`, дедупликация `request_id` (кэш 64), вызов `GameEngine.apply_action`, рассылка `GAME_STATE_UPDATED`/`GAME_FINISHED` с персональными view; `REQUEST_GAME_STATE` → `GAME_STATE`; `abort()`, `get_result()`, `clear()`. |
 | `player_view_builder.gd` | `build_view(state, viewer_id, connected_by_player, owner_id?) -> Dictionary`, `build_public_view(state)`, `build_players_public(state)`; гарантирует отсутствие скрытых данных в view. |
 
 Поток обработки игровой команды (как в ТЗ): получить команду → определить отправителя через `get_remote_sender_id()` (в `Net`) → найти `player_id` в `PlayerRegistry` → проверить состояние комнаты (`IN_GAME`) → проверить версию (`expected_state_revision`) → проверить дубль (`request_id`) → передать в `GameEngine.apply_action` → разослать обновления. При отказе — `ACTION_REJECTED` только отправителю; состояние не меняется.
@@ -221,8 +227,8 @@ static func get_pending_options(state, player_id: int) -> Array
 | `scripts/network/network_protocol.gd` | Константы протокола, типы сообщений, коды ошибок, сборка/валидация конвертов, валидация имени, лимиты. |
 | `scripts/network/enet_transport.gd` | Низкоуровневая обёртка ENet: `host(port, max_clients)`, `join(host, port)`, `close()`, `disconnect_peer(id)`, настройка `SceneMultiplayer` (создаёт собственный `SceneMultiplayer`, отключает relay `set_server_relay_enabled(false)`, назначает его `tree.set_multiplayer(mp, ^"/root")`). `CHANNEL_COUNT = 8` передаётся явно в `ENetMultiplayerPeer.create_server(port, max_clients, CHANNEL_COUNT)` / `create_client(host, port, CHANNEL_COUNT)`; RPC используют каналы 0 (`_c2s`) и 1 (`_s2c`). |
 | `scripts/network/network_manager.gd` | Autoload `Net`. RPC-точки `_c2s`/`_s2c`, проверка размера/формата конверта, счётчики `event_id`/`sequence_id`/`request_id`, сигналы: `peer_connected(peer_id)`, `peer_disconnected(peer_id)`, `envelope_received_from_peer(peer_id, envelope)`, `connected_to_server`, `connection_failed`, `server_disconnected`, `envelope_received(envelope)`; методы `host_server`, `connect_to_server`, `close`, `disconnect_peer`, `send_to_server(type, payload, session_id, expected_revision)`, `send_to_peer(peer_id, type, payload, state_revision)`. |
-| `scripts/network/connection_manager.gd` | Клиентский конечный автомат подключения: `IDLE → CONNECTING → JOINING → JOINED`; таймауты; формирование `JOIN_REQUEST` (имя, пароль, resume); сигналы `join_accepted(payload)`, `join_rejected(code, message)`, `connection_lost(reason)`. |
-| `scripts/client/client_controller.gd` | Узел `Client` (создаётся Boot). Хранит `session_id`, `player_id`, `resume_token`, `lobby`, `replica` (`ClientGameReplica`), `result`, состояние (`screen_state`). Публичные методы для UI и сигналы — см. §5.1. |
+| `scripts/network/connection_manager.gd` | Клиентский конечный автомат подключения: `IDLE → CONNECTING → JOINING → JOINED`; таймауты; формирование `JOIN_REQUEST` (имя, пароль, `admin_password`, resume); сигналы `join_accepted(payload)`, `join_rejected(code, message)`, `connection_lost(reason)`. |
+| `scripts/client/client_controller.gd` | Узел `Client` (создаётся Boot). Хранит `session_id`, `player_id`, `resume_token`, `lobby`, `replica` (`ClientGameReplica`), `result`, `is_admin`, состояние (`screen_state`). Публичные методы для UI и сигналы — см. §5.1. |
 | `scripts/client/client_game_replica.gd` | Локальная копия последнего `PlayerGameView` + журнал публичных событий + `result`. Только чтение; никаких изменений авторитетного состояния. Хелперы для UI (рука, игроки, `pending`, допустимые цели для подсказок). |
 | `scripts/ui/ui_manager.gd` | Корень UI: тема, экраны, тосты, модалки; для автообновления — авто-проверка при показе меню, ручная проверка из меню, модалки «Доступно обновление», прогресс/отмена загрузки и ошибка со ссылкой на страницу релиза; после загрузки вызывает `Updater.apply_downloaded_update()` и завершает процесс. |
 
@@ -247,12 +253,13 @@ signal notice(text: String, kind: String)                         # "info"|"warn
 Методы (вызывает UI):
 
 ```gdscript
-func connect_to_server(address: String, port: int, player_name: String, password: String, resume: bool = true) -> void
+func connect_to_server(address: String, port: int, player_name: String, password: String, resume: bool = true, admin_password: String = "") -> void
 func disconnect_from_server() -> void            # локальный разрыв (например, «Назад» на экране подключения)
 func set_ready(ready: bool) -> void
 func request_start_game() -> void
 func request_rematch() -> void
 func request_kick_all() -> void                   # владелец в LOBBY: исключить всех остальных (KICK_ALL)
+func request_kick_player(player_id: int) -> void  # админ: исключить одного игрока (KICK_PLAYER)
 func request_state() -> void
 func leave_session() -> void                     # LEAVE_SESSION + локальный сброс (resume-токен очищается)
 func play_card(card_uid: int, params: Dictionary = {}) -> void   # params: target_id?, mode?, property_uid?
@@ -268,7 +275,8 @@ var result: Dictionary
 var player_id: int
 var in_game: bool
 var session_state: String        # "none" | "lobby" | "in_game" | "finished"
-var last_join_params: Dictionary # address, port, player_name, password (для повторного подключения с экрана)
+var is_admin: bool               # текущий игрок вошёл как администратор (из LobbyView.you.is_admin / JOIN_ACCEPTED)
+var last_join_params: Dictionary # address, port, player_name, password, admin_password (для повторного подключения с экрана)
 ```
 
 Поведение: при `server_disconnected` во время сессии Controller испускает `disconnected("server_lost", "Соединение с сервером потеряно")`, очищает `lobby/replica/result`, **сохраняя** `player_id/resume_token/session_id` в памяти для попытки переподключения (пока пользователь не вызвал `leave_session()`/`clear_resume()`). После `disconnected` UI показывает экран подключения с сообщением; кнопка Connect повторно отправляет `JOIN_REQUEST` с `resume`.
@@ -286,8 +294,11 @@ var last_join_params: Dictionary # address, port, player_name, password (для 
   - `game_finished` → экран результата;
   - `session_reset` → экран лобби;
   - `game_aborted` → уведомление и (после `lobby_changed`) экран лобби;
-  - `disconnected` → экран подключения с сообщением (в т. ч. «Вас исключили из лобби.» при `PLAYER_LEFT {reason:"kicked"}` о себе; resume-токен при этом очищается).
-- Лобби (`lobby_screen.gd`): владельцу в состоянии LOBBY при >1 игроке показывается панель «Управление лобби» с кнопкой «Исключить всех» (подтверждение через `modal_confirm`, затем `Client.request_kick_all()`).
+  - `disconnected` → экран подключения с сообщением (в т. ч. «Вас исключили из лобби.» / «Вас исключили из игры.» при `PLAYER_LEFT {reason:"kicked"}` о себе; resume-токен при этом очищается).
+- Экран подключения (`connection_screen.gd`): внизу по центру — неприметная flat-кнопка «Войти как админ»; по нажатию открывается `modal_custom` с secret-полем пароля администратора; при подтверждении вызывается `Client.connect_to_server(..., admin_password)` (пригласительный пароль при этом не требуется). Ошибки `ADMIN_PASSWORD_INCORRECT`/`ADMIN_DISABLED` показываются в баннере с подсказками из `ui_texts.gd`.
+- Лобби (`lobby_screen.gd`): владельцу в состоянии LOBBY при >1 игроке показывается панель «Управление лобби» с кнопкой «Исключить всех» (подтверждение через `modal_confirm`, затем `Client.request_kick_all()`). Администратору дополнительно доступна кнопка «Исключить игрока…» (`modal_choice` → `modal_confirm` → `Client.request_kick_player(player_id)`), подсказки о тестовом старте с 1–7 игроками без готовности и пометка «Вы — администратор» / «Место №N за столом · администратор».
+- Игровой стол (`game_table_screen.gd`): администратору в верхней панели показывается кнопка «Админ» → выбор игрока (`modal_choice`) → подтверждение (`modal_confirm`, предупреждение о прерывании партии) → `Client.request_kick_player(player_id)`.
+- Mock-режим (`mock_client.gd`): `--ui-mock-state=admin` / `admin_<state>` включает админ-превью (`is_admin=true`, админ-подсказки и кнопки в лобби/столе; `request_kick_player` локально исключает игрока или прерывает партию).
 - Визуальный стиль: тёмная японская эстетика (тёмный фон, красный диск солнца, золотые акценты), оригинальная графика (SVG-эмблемы, нарисованные программно/вручную), без копирования иллюстраций издателя.
 - Графика и звук: арт карт (`assets/ui/cards/*.svg`), медальоны персонажей (`assets/ui/characters/*.svg`), логотип WINLINE (`assets/ui/winline_mark.svg`, тёмная капсула 240×72 с оранжевой обводкой, оранжевым кругом и белой курсивной надписью) и WAV-эффекты (`assets/audio/sfx/*.wav`) генерируются детерминированно скриптами `tools/generate_ui_art.py` и `tools/generate_sound_effects.py`. На экране стола в правом верхнем углу поля поверх контента показан ненавязчивый логотип WINLINE (`mouse_filter = IGNORE`, не перехватывает ввод); центр поля сбалансирован, чтобы он не перекрывал окно ответа.
 - Стол: `CardView` 112×160 (hover-подъём с возвратом в слот, z-index наведённой карты выше соседей); рука отображается в порядке «свойства → оружие → действия (кроме Parry) → Parry», внутри группы — порядок каталога и `uid` (`UiTexts.sort_cards_for_display`, только отображение, данные сервера не меняются). Соперники и результаты сортируются по `seat` (по часовой стрелке от следующего после локального игрока; в результате при отсутствии `seat` используется карта мест из лобби).
@@ -318,7 +329,7 @@ var last_join_params: Dictionary # address, port, player_name, password (для 
 
 ## 9. Обработка ошибок и логирование
 
-- Сервер пишет в stdout/stderr: запуск/остановку, конфигурацию (без пароля), подключения/отключения (peer_id, имя, ip), причины отказов JOIN, старт матча (игроки, персонажи — публично), конец матча (победитель, счёт), отклонённые действия (код, игрок, тип), ошибки формата/лимитов. **Не** логируются: пароли, карты на руках, колода, resume-токены.
+- Сервер пишет в stdout/stderr: запуск/остановку, конфигурацию (без паролей), подключения/отключения (peer_id, имя, ip, `admin=true|false`), причины отказов JOIN, старт матча (игроки, персонажи — публично), конец матча (победитель, счёт), действия администратора (`KICK_PLAYER` в лобби/партии, отмена партии), отклонённые действия (код, игрок, тип), ошибки формата/лимитов. **Не** логируются: пароли (пригласительный и администратора), карты на руках, колода, resume-токены.
 - systemd: `journald` с ограничением размера (`SystemMaxUse`/`LogRateLimit` — см. deployment).
 - Клиент: ошибки соединения показываются пользователю; отказы действий — ненавязчивые уведомления (тосты); при рассинхроне — автоматический `REQUEST_GAME_STATE`.
 
@@ -337,10 +348,10 @@ var last_join_params: Dictionary # address, port, player_name, password (для 
 
 | Уровень | Расположение | Что проверяет | Запуск |
 |---|---|---|---|
-| Unit | `tests/unit/` (12 наборов) | правила GameCore, каталог карт, персонажи, ходы, победа, автопередача хода, случайные разыгровки, стресс-тесты, автообновление | `tools/run_unit_tests.ps1` или `godot --headless --path . --script res://tests/unit/run_unit_tests.gd` |
-| Network E2E | `tests/network/` (`run_network_tests.py`, `e2e_harness.py`, `bot_client.gd`) — 15 сценариев | реальный headless-сервер + headless-боты: JOIN (имя/пароль/рейт-лимит/таймаут), лобби, лимиты конвертов, отклонения действий, LEAVE в игре, полный матч и реванш, disconnect/resume, таймаут resume, потеря сервера, матч на 3 игроков, исключение всех из лобби владельцем (`KICK_ALL`) | `python tools/run_network_tests.py` |
+| Unit | `tests/unit/` (12 наборов) | правила GameCore, каталог карт, персонажи, ходы, победа, тестовые партии на 1–2 игрока, автопередача хода, случайные разыгровки, стресс-тесты, автообновление | `tools/run_unit_tests.ps1` или `godot --headless --path . --script res://tests/unit/run_unit_tests.gd` |
+| Network E2E | `tests/network/` (`run_network_tests.py`, `e2e_harness.py`, `bot_client.gd`) — 17 сценариев | реальный headless-сервер + headless-боты: JOIN (имя/пароль/рейт-лимит/таймаут), лобби, лимиты конвертов, отклонения действий, LEAVE в игре, полный матч и реванш, disconnect/resume, таймаут resume, потеря сервера, матч на 3 игроков, исключение всех из лобби владельцем (`KICK_ALL`), админ-вход/владение/секреты (`admin_login_and_owner`), исключение игрока админом и тестовый старт 1–2 игроков (`admin_kick_and_test_start`) | `python tools/run_network_tests.py` |
 | Integration | `tests/integration/run_integration_tests.py` — 4 сценария | один сервер и ≥2 отдельных клиентских процесса: лобби → старт → приватность и консистентность view, синхронизация хода (атака → `pending` → отказ → `END_TURN`), отключение и resume в полной партии, полный матч → `NOT_OWNER` → реванш → второй матч | `python tools/run_integration_tests.py` |
-| UI mock smoke | `tools/run_all_tests.py` (шаг `ui`), `tools/ui_preview.py` | все экраны и состояния (`menu`, `connection`, `lobby`, `table`, `pending` c `parry`/`battle_cry`/`jujutsu`/`bushido`/`ieyasu_draw`, `result`) в headless-режиме без ошибок и утечек | `python tools/run_all_tests.py --only=ui` |
+| UI mock smoke | `tools/run_all_tests.py` (шаг `ui`), `tools/ui_preview.py` | все экраны и состояния (`menu`, `connection`, `lobby` + `admin*`, `table` + `admin*`, `pending` c `parry`/`battle_cry`/`jujutsu`/`bushido`/`ieyasu_draw`, `result`) в headless-режиме без ошибок и утечек | `python tools/run_all_tests.py --only=ui` |
 | Всё сразу | `tools/run_all_tests.py`, `tools/run_all_tests.ps1` | unit + network + integration + UI smoke | `python tools/run_all_tests.py` |
 
 Интеграционные тесты используют фиксированные seed (`SEED_PARRY = 1`,

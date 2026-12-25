@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import e2e_harness as H  # noqa: E402
 
 PASSWORD = "s3cret-Pa55"
+ADMIN_PASSWORD = "Adm1n-9xQ2-Pa55"
 GAME_REASONS = ("victory_of_honor", "victory_of_swordmaster")
 SEED_PARRY = 1  # 3p: shogun=player 2 (Bob), weapon uid 30 -> target player 3 (Carol) needs parry
 
@@ -1141,6 +1142,657 @@ def test_kick_all_lobby():
 
 
 # ---------------------------------------------------------------------------
+# 16. Admin login: admin password, owner priority, wrong/disabled password
+# ---------------------------------------------------------------------------
+
+
+def test_admin_login_and_owner():
+    with H.Scenario(
+        "admin_login",
+        password=PASSWORD,
+        admin_password=ADMIN_PASSWORD,
+        join_rate_max=50,
+        seed=11,
+    ) as sc:
+        bob_steps = [
+            H.wait_event(
+                "lobby",
+                where={
+                    "count": 1,
+                    "owner_id": 1,
+                    "lobby.you.is_admin": False,
+                    "lobby.you.is_owner": True,
+                },
+                timeout=10,
+            ),
+            H.mark("joined"),
+            H.wait_state(
+                timeout=10,
+                session_state="lobby",
+                player_id=1,
+                is_admin=False,
+                lobby_is_admin=False,
+                lobby_is_owner=True,
+                lobby_owner_id=1,
+                lobby_can_start=False,
+            ),
+            H.wait_event(
+                "lobby",
+                where={
+                    "count": 2,
+                    "owner_id": 2,
+                    "lobby.you.is_admin": False,
+                    "lobby.you.is_owner": False,
+                    "can_start": False,
+                },
+                timeout=15,
+            ),
+            H.mark("admin_joined"),
+            # Second time the lobby has just Bob: admin has left, ownership returns.
+            H.wait_event(
+                "lobby",
+                where={
+                    "count": 1,
+                    "owner_id": 1,
+                    "lobby.you.is_owner": True,
+                    "lobby.you.is_admin": False,
+                },
+                occurrence=2,
+                timeout=15,
+            ),
+            H.wait_state(
+                timeout=10,
+                session_state="lobby",
+                lobby_count=1,
+                lobby_owner_id=1,
+                lobby_is_owner=True,
+                lobby_is_admin=False,
+                lobby_can_start=False,
+            ),
+            H.mark("owner_again"),
+            H.wait_gate(sc, "finish"),
+        ]
+        bob = sc.bot("bob", bob_steps, player_name="Bob", password=PASSWORD)
+        sc.wait_marker(bob, "joined", timeout=15)
+
+        admin_steps = [
+            H.wait_event(
+                "lobby",
+                where={
+                    "count": 2,
+                    "owner_id": 2,
+                    "lobby.you.is_admin": True,
+                    "lobby.you.is_owner": True,
+                    "can_start": True,
+                },
+                timeout=10,
+            ),
+            H.mark("joined"),
+            H.wait_state(
+                timeout=10,
+                session_state="lobby",
+                player_id=2,
+                is_admin=True,
+                lobby_is_admin=True,
+                lobby_is_owner=True,
+                lobby_owner_id=2,
+                lobby_count=2,
+                lobby_self_ready=False,
+                lobby_ready_count=0,
+                lobby_can_start=True,
+            ),
+            H.mark("state_joined"),
+            H.wait_gate(sc, "admin_leave"),
+            H.leave(),
+            H.mark("left"),
+            H.wait_gate(sc, "finish"),
+        ]
+        admin = sc.bot(
+            "admin",
+            admin_steps,
+            player_name="Admin",
+            password="",
+            admin_password=ADMIN_PASSWORD,
+        )
+        sc.wait_marker(admin, "joined", timeout=15)
+        sc.wait_marker(admin, "state_joined", timeout=15)
+        sc.wait_marker(bob, "admin_joined", timeout=15)
+
+        # Wrong admin password is rejected even with a valid invite password.
+        wrong = sc.bot(
+            "wrong_admin",
+            [
+                H.wait_event(
+                    "join_failed",
+                    where={"code": "ADMIN_PASSWORD_INCORRECT"},
+                    timeout=10,
+                ),
+                H.mark("rejected"),
+            ],
+            player_name="WrongAdmin",
+            password=PASSWORD,
+            admin_password="wrong-" + ADMIN_PASSWORD,
+        )
+        sc.wait_marker(wrong, "rejected", timeout=15)
+
+        sc.gate("admin_leave")
+        sc.wait_marker(bob, "owner_again", timeout=15)
+        s = sc.finish(timeout=30, password=PASSWORD, admin_password=ADMIN_PASSWORD)
+
+        H.eq(H.reject_codes(s["bob"]), [], "bob reject codes")
+        H.eq(H.reject_codes(s["admin"]), [], "admin reject codes")
+        H.eq(H.error_codes(s["admin"]), [], "admin error codes")
+
+        # Bob joined first and was the owner; admin took ownership on join.
+        bob_joined = H.mark_data(s["bob"], "joined")
+        H.eq(bob_joined["player_id"], 1, "bob player_id")
+        H.eq(bob_joined["is_admin"], False, "bob is_admin")
+        H.eq(bob_joined["lobby"].get("owner_id"), 1, "bob owner_id when alone")
+        H.eq(bob_joined["lobby"]["you"].get("is_admin"), False, "bob lobby you.is_admin")
+        H.eq(bob_joined["lobby"].get("can_start"), False, "bob can_start alone")
+        bob_after_admin = H.mark_data(s["bob"], "admin_joined")
+        H.eq(bob_after_admin["lobby"].get("owner_id"), 2, "admin took ownership")
+        H.eq(bob_after_admin["lobby"]["you"].get("is_owner"), False, "bob is no longer owner")
+        H.eq(bob_after_admin["lobby"]["you"].get("is_admin"), False, "bob is not admin")
+        H.eq(bob_after_admin["lobby"].get("can_start"), False, "bob cannot start")
+        H.eq(
+            [int(p["player_id"]) for p in bob_after_admin["lobby"]["players"]],
+            [1, 2],
+            "bob sees admin",
+        )
+        H.eq(
+            [bool(p["is_owner"]) for p in bob_after_admin["lobby"]["players"]],
+            [False, True],
+            "bob sees admin as owner",
+        )
+
+        admin_joined = H.mark_data(s["admin"], "joined")
+        H.eq(admin_joined["player_id"], 2, "admin player_id")
+        H.eq(admin_joined["is_admin"], True, "admin is_admin")
+        H.eq(admin_joined["lobby"].get("owner_id"), 2, "admin owner_id")
+        H.eq(admin_joined["lobby"]["you"].get("is_admin"), True, "admin lobby you.is_admin")
+        H.eq(admin_joined["lobby"]["you"].get("is_owner"), True, "admin lobby you.is_owner")
+        H.eq(admin_joined["lobby"].get("can_start"), True, "admin can start with 2 players")
+        H.eq(
+            [bool(p["ready"]) for p in admin_joined["lobby"]["players"]],
+            [False, False],
+            "nobody is ready",
+        )
+        # Admin logged in with an empty invite password.
+        H.eq(int(s["admin"]["join_accepted"][-1].get("player_id", 0)), 2, "admin join accepted")
+
+        # Ownership returns to the remaining player after admin leaves.
+        bob_owner = H.mark_data(s["bob"], "owner_again")
+        H.eq(bob_owner["lobby"].get("owner_id"), 1, "bob owner again")
+        H.eq(bob_owner["lobby"]["you"].get("is_owner"), True, "bob is owner again")
+        H.eq(bob_owner["lobby"].get("can_start"), False, "bob still cannot start alone")
+        admin_left = H.mark_data(s["admin"], "left")
+        H.eq(admin_left["session_state"], "none", "admin session cleared after leave")
+        H.eq(admin_left["is_admin"], False, "admin flag cleared after leave")
+
+        # Wrong admin password: code + Russian message, no fallback to invite login.
+        wrong_rej = H.env_payloads(s["wrong_admin"], "JOIN_REJECTED")[-1]
+        H.eq(wrong_rej.get("code"), "ADMIN_PASSWORD_INCORRECT", "wrong admin code")
+        H.eq(wrong_rej.get("message"), "Неверный пароль администратора.", "wrong admin message")
+        H.expect(not s["wrong_admin"]["join_accepted"], "wrong admin must not join")
+
+        # Secrets never reach client summaries or server logs.
+        for key, summary in s.items():
+            dumped = json.dumps(summary, ensure_ascii=False)
+            H.expect(ADMIN_PASSWORD not in dumped, f"admin password leaked to bot summary {key}")
+            H.expect(PASSWORD not in dumped, f"invite password leaked to bot summary {key}")
+        H.expect(sc.server.has_log("admin=true"), "server did not log admin login")
+        for key in ("bob", "admin"):
+            H.assert_seq_contiguous(s[key])
+            H.expect(
+                not s[key]["privacy_violations"],
+                f"{key} privacy violations: {s[key]['privacy_violations']}",
+            )
+
+    # Server without SS_ADMIN_PASSWORD: admin login is disabled, normal owner rules hold.
+    with H.Scenario("admin_disabled", password=PASSWORD, join_rate_max=50) as sc:
+        regular_steps = [
+            H.wait_event("lobby", where={"count": 1, "owner_id": 1}, timeout=10),
+            H.mark("joined"),
+            H.wait_state(
+                timeout=10,
+                session_state="lobby",
+                is_admin=False,
+                lobby_is_admin=False,
+                lobby_is_owner=True,
+                lobby_can_start=False,
+            ),
+            H.start_game(),
+            H.wait_event(
+                "action_rejected",
+                where={
+                    "code": "CANNOT_START",
+                    "message": "Недостаточно игроков: нужно минимум 3, сейчас 1.",
+                },
+                timeout=10,
+            ),
+            H.mark("cannot_start"),
+            H.wait_gate(sc, "finish"),
+        ]
+        regular = sc.bot("regular", regular_steps, player_name="Bob", password=PASSWORD)
+        sc.wait_marker(regular, "joined", timeout=15)
+        no_admin = sc.bot(
+            "no_admin",
+            [
+                H.wait_event("join_failed", where={"code": "ADMIN_DISABLED"}, timeout=10),
+                H.mark("rejected"),
+                H.wait_gate(sc, "finish"),
+            ],
+            player_name="NoAdmin",
+            password="",
+            admin_password=ADMIN_PASSWORD,
+        )
+        sc.wait_marker(no_admin, "rejected", timeout=15)
+        s2 = sc.finish(timeout=30, password=PASSWORD, admin_password=ADMIN_PASSWORD)
+
+        rej = H.env_payloads(s2["no_admin"], "JOIN_REJECTED")[-1]
+        H.eq(rej.get("code"), "ADMIN_DISABLED", "admin disabled code")
+        H.eq(rej.get("message"), "Вход администратора отключён на сервере.", "admin disabled message")
+        H.eq(H.reject_codes(s2["regular"]), ["CANNOT_START"], "regular owner reject codes")
+        reg_rej = H.ev(s2["regular"], "action_rejected")[-1]
+        H.eq(
+            reg_rej.get("message"),
+            "Недостаточно игроков: нужно минимум 3, сейчас 1.",
+            "regular start message",
+        )
+        H.eq(H.mark_data(s2["regular"], "joined")["is_admin"], False, "regular is not admin")
+        for key, summary in s2.items():
+            H.expect(
+                ADMIN_PASSWORD not in json.dumps(summary, ensure_ascii=False),
+                f"admin password leaked to bot summary {key}",
+            )
+
+
+# ---------------------------------------------------------------------------
+# 17. Admin KICK_PLAYER (lobby/in-game) + test match start with 1-2 players
+# ---------------------------------------------------------------------------
+
+
+def test_admin_kick_and_test_start():
+    with H.Scenario(
+        "admin_kick",
+        password=PASSWORD,
+        admin_password=ADMIN_PASSWORD,
+        join_rate_max=50,
+        seed=11,
+    ) as sc:
+        admin_steps = [
+            H.wait_event(
+                "lobby",
+                where={"count": 1, "owner_id": 1, "lobby.you.is_admin": True},
+                timeout=10,
+            ),
+            H.mark("joined"),
+            H.wait_event("lobby", where={"count": 3, "owner_id": 1}, timeout=20),
+            H.mark("full"),
+            H.wait_gate(sc, "admin_invalid"),
+            H.kick_player(1),
+            H.wait_event(
+                "action_rejected",
+                where={
+                    "code": "INVALID_TARGET",
+                    "message": "Нельзя исключить самого себя.",
+                },
+                timeout=10,
+            ),
+            H.mark("self_rejected"),
+            H.kick_player(999),
+            H.wait_event(
+                "action_rejected",
+                where={"code": "INVALID_TARGET", "message": "Игрок не найден."},
+                timeout=10,
+            ),
+            H.mark("missing_rejected"),
+            H.wait_gate(sc, "kick_carol"),
+            H.kick_player(3),
+            H.wait_state(
+                timeout=10,
+                session_state="lobby",
+                lobby_count=2,
+                lobby_player_ids=[1, 2],
+                lobby_owner_id=1,
+                lobby_is_owner=True,
+                lobby_is_admin=True,
+                lobby_can_start=True,
+            ),
+            H.mark("carol_kicked"),
+            H.wait_gate(sc, "start_2p"),
+            H.start_game(),
+            H.wait_event("game_started", timeout=15),
+            H.wait_state(
+                timeout=10,
+                session_state="in_game",
+                in_game=True,
+                has_view=True,
+                player_count=2,
+                view_status="in_progress",
+            ),
+            H.mark("game2_started"),
+            H.wait_gate(sc, "bob_ingame_rejected"),
+            H.mark("still_in_game"),
+            H.wait_gate(sc, "kick_bob_ingame"),
+            H.kick_player(2),
+            H.wait_event("game_aborted", where={"reason": "player_kicked"}, timeout=10),
+            H.wait_state(
+                timeout=10,
+                session_state="lobby",
+                in_game=False,
+                has_view=False,
+                lobby_count=1,
+                lobby_player_ids=[1],
+                lobby_owner_id=1,
+                lobby_is_owner=True,
+                lobby_is_admin=True,
+                lobby_can_start=True,
+            ),
+            H.mark("bob_kicked_in_game"),
+            H.wait_gate(sc, "start_1p"),
+            H.start_game(),
+            H.wait_event("game_started", occurrence=2, timeout=15),
+            H.wait_state(
+                timeout=10,
+                session_state="in_game",
+                in_game=True,
+                has_view=True,
+                player_count=1,
+                view_status="in_progress",
+            ),
+            H.mark("game1_started"),
+            H.wait_gate(sc, "finish"),
+        ]
+        admin = sc.bot(
+            "admin",
+            admin_steps,
+            player_name="Admin",
+            password="",
+            admin_password=ADMIN_PASSWORD,
+        )
+        sc.wait_marker(admin, "joined", timeout=15)
+
+        bob_steps = [
+            H.wait_event("lobby", where={"count": 2}, timeout=10),
+            H.mark("joined"),
+            H.wait_event("lobby", where={"count": 3}, timeout=20),
+            H.mark("full"),
+            H.wait_gate(sc, "bob_non_admin_kick"),
+            H.kick_player(1),
+            H.wait_event(
+                "action_rejected",
+                where={
+                    "code": "NOT_ADMIN",
+                    "message": "Это действие доступно только администратору.",
+                },
+                timeout=10,
+            ),
+            H.mark("non_admin_rejected"),
+            # Carol (pid 3) is kicked in the lobby -> Bob sees 2 players again.
+            H.wait_state(
+                timeout=15,
+                session_state="lobby",
+                lobby_count=2,
+                lobby_player_ids=[1, 2],
+                lobby_owner_id=1,
+                lobby_is_owner=False,
+                lobby_is_admin=False,
+            ),
+            H.mark("after_carol_kick"),
+            H.wait_gate(sc, "start_2p"),
+            H.wait_event("game_started", timeout=15),
+            H.wait_state(
+                timeout=10,
+                session_state="in_game",
+                in_game=True,
+                has_view=True,
+                player_count=2,
+                view_status="in_progress",
+            ),
+            H.mark("game2_started"),
+            H.wait_gate(sc, "bob_ingame_kick"),
+            H.kick_player(1),
+            H.wait_event("action_rejected", where={"code": "NOT_ADMIN"}, occurrence=2, timeout=10),
+            H.mark("bob_ingame_rejected"),
+            H.wait_event("disconnected", where={"reason": "kicked"}, timeout=20),
+            H.mark("bob_kicked"),
+            H.wait_gate(sc, "finish"),
+        ]
+        bob = sc.bot("bob", bob_steps, player_name="Bob", password=PASSWORD)
+        sc.wait_marker(bob, "joined", timeout=15)
+
+        carol_steps = [
+            H.wait_event("lobby", where={"count": 3}, timeout=20),
+            H.mark("joined"),
+            H.wait_event("disconnected", where={"reason": "kicked"}, timeout=20),
+            H.mark("kicked"),
+            H.wait_gate(sc, "finish"),
+        ]
+        carol = sc.bot("carol", carol_steps, player_name="Carol", password=PASSWORD)
+        sc.wait_marker(carol, "joined", timeout=20)
+        sc.wait_marker(admin, "full", timeout=20)
+        sc.wait_marker(bob, "full", timeout=20)
+
+        # 1) Non-admin KICK_PLAYER is rejected (NOT_ADMIN); nobody is removed.
+        sc.gate("bob_non_admin_kick")
+        sc.wait_marker(bob, "non_admin_rejected", timeout=15)
+
+        # 2) Admin cannot kick self or a missing player (INVALID_TARGET).
+        sc.gate("admin_invalid")
+        sc.wait_marker(admin, "self_rejected", timeout=15)
+        sc.wait_marker(admin, "missing_rejected", timeout=15)
+
+        # 3) Admin kicks Carol in the lobby.
+        sc.gate("kick_carol")
+        sc.wait_marker(admin, "carol_kicked", timeout=15)
+        sc.wait_marker(bob, "after_carol_kick", timeout=15)
+        sc.wait_marker(carol, "kicked", timeout=15)
+
+        # 4) Admin starts a 2-player test match: nobody is ready.
+        sc.gate("start_2p")
+        sc.wait_marker(admin, "game2_started", timeout=20)
+        sc.wait_marker(bob, "game2_started", timeout=20)
+
+        # 5) Non-admin KICK_PLAYER during the match is rejected; game continues.
+        sc.gate("bob_ingame_kick")
+        sc.wait_marker(bob, "bob_ingame_rejected", timeout=15)
+        sc.gate("bob_ingame_rejected")
+        sc.wait_marker(admin, "still_in_game", timeout=15)
+
+        # 6) Admin kicks Bob during the match: match is aborted, room returns to lobby.
+        sc.gate("kick_bob_ingame")
+        sc.wait_marker(admin, "bob_kicked_in_game", timeout=15)
+        sc.wait_marker(bob, "bob_kicked", timeout=15)
+
+        # 7) Admin starts a 1-player test match from the lobby.
+        sc.gate("start_1p")
+        sc.wait_marker(admin, "game1_started", timeout=20)
+        s = sc.finish(timeout=40, password=PASSWORD, admin_password=ADMIN_PASSWORD)
+
+        # --- rejections ---
+        H.eq(H.reject_codes(s["bob"]), ["NOT_ADMIN", "NOT_ADMIN"], "bob reject codes")
+        H.eq(H.reject_codes(s["admin"]), ["INVALID_TARGET", "INVALID_TARGET"], "admin reject codes")
+        H.eq(H.reject_codes(s["carol"]), [], "carol reject codes")
+        admin_rejects = H.ev(s["admin"], "action_rejected")
+        H.eq(
+            [str(e.get("message", "")) for e in admin_rejects],
+            ["Нельзя исключить самого себя.", "Игрок не найден."],
+            "admin INVALID_TARGET messages",
+        )
+        bob_rejects = H.ev(s["bob"], "action_rejected")
+        H.eq(
+            [str(e.get("message", "")) for e in bob_rejects],
+            [
+                "Это действие доступно только администратору.",
+                "Это действие доступно только администратору.",
+            ],
+            "bob NOT_ADMIN messages",
+        )
+
+        # --- Carol kicked in the lobby ---
+        carol_left = H.env_payloads(s["carol"], "PLAYER_LEFT")
+        H.eq(len(carol_left), 1, "carol PLAYER_LEFT count")
+        H.eq(int(carol_left[0].get("player_id", 0)), 3, "carol PLAYER_LEFT player_id")
+        H.eq(str(carol_left[0].get("reason", "")), "kicked", "carol PLAYER_LEFT reason")
+        carol_kicked = H.mark_data(s["carol"], "kicked")
+        H.eq(carol_kicked["session_state"], "none", "carol session_state after kick")
+        H.eq(carol_kicked["player_id"], 0, "carol player_id after kick")
+        H.eq(carol_kicked["session_id"], "", "carol session_id after kick")
+        H.eq(carol_kicked["has_resume_token"], False, "carol resume token cleared")
+        H.eq(carol_kicked["lobby"], {}, "carol lobby cleared")
+        H.eq(carol_kicked["view"], {}, "carol view cleared")
+        H.eq(carol_kicked["disconnected_count"], 1, "carol disconnected count")
+        cc_disc_carol = [e for e in H.ev(s["carol"], "cc_state") if e.get("state") == "disconnected"]
+        H.eq(
+            cc_disc_carol[-1].get("message"),
+            "Вас исключили из лобби.",
+            "carol lobby kick message",
+        )
+
+        admin_carol = H.mark_data(s["admin"], "carol_kicked")
+        H.eq(admin_carol["session_state"], "lobby", "admin session_state after lobby kick")
+        H.eq(admin_carol["is_admin"], True, "admin is_admin")
+        H.eq([int(p["player_id"]) for p in admin_carol["lobby"]["players"]], [1, 2], "lobby players after lobby kick")
+        H.eq([int(p["seat"]) for p in admin_carol["lobby"]["players"]], [0, 1], "seats compacted after lobby kick")
+        H.eq(admin_carol["lobby"].get("owner_id"), 1, "admin owner after lobby kick")
+        H.eq(admin_carol["lobby"]["you"].get("is_admin"), True, "admin you.is_admin after lobby kick")
+        H.eq(admin_carol["lobby"].get("can_start"), True, "admin can_start after lobby kick")
+        H.eq(
+            [bool(p["ready"]) for p in admin_carol["lobby"]["players"]],
+            [False, False],
+            "no ready flags before 2p test match",
+        )
+        bob_carol = H.mark_data(s["bob"], "after_carol_kick")
+        H.eq([int(p["player_id"]) for p in bob_carol["lobby"]["players"]], [1, 2], "bob lobby players after kick")
+        H.eq(bob_carol["lobby"].get("owner_id"), 1, "bob sees admin owner")
+        H.eq(bob_carol["lobby"]["you"].get("is_owner"), False, "bob is not owner")
+        H.eq(bob_carol["lobby"]["you"].get("is_admin"), False, "bob is not admin")
+        H.eq(bob_carol["lobby"].get("can_start"), False, "bob cannot start")
+
+        # --- 2-player test match: Shogun + Ninja, honors 5 / 3 ---
+        admin_game2 = H.mark_data(s["admin"], "game2_started")
+        bob_game2 = H.mark_data(s["bob"], "game2_started")
+        for key, mark in (("admin", admin_game2), ("bob", bob_game2)):
+            H.eq(mark["session_state"], "in_game", f"{key} session_state in 2p match")
+            H.eq(mark["in_game"], True, f"{key} in_game in 2p match")
+            H.eq(mark["view"].get("status"), "in_progress", f"{key} 2p status")
+            H.eq(int(mark["view"].get("player_count", 0)), 2, f"{key} 2p player_count")
+            H.eq(len(mark["view"].get("players", [])), 2, f"{key} 2p view players")
+        admin_role = str(admin_game2["view"]["you"]["role"])
+        bob_role = str(bob_game2["view"]["you"]["role"])
+        H.eq(sorted([admin_role, bob_role]), ["ninja", "shogun"], "2p roles: shogun + ninja")
+        teams = {"shogun": "shogun_samurai", "ninja": "ninja"}
+        honors = {"shogun": 5, "ninja": 3}
+        H.eq(str(admin_game2["view"]["you"]["team"]), teams[admin_role], "admin 2p team")
+        H.eq(str(bob_game2["view"]["you"]["team"]), teams[bob_role], "bob 2p team")
+        by_id = {int(p["player_id"]): p for p in admin_game2["view"]["players"]}
+        H.eq(int(by_id[1]["honor"]), honors[admin_role], "admin 2p starting honor")
+        H.eq(int(by_id[2]["honor"]), honors[bob_role], "bob 2p starting honor")
+
+        # --- non-admin kick rejected mid-game; no abort ---
+        admin_still = H.mark_data(s["admin"], "still_in_game")
+        H.eq(admin_still["session_state"], "in_game", "admin still in game after non-admin kick")
+        H.eq(admin_still["in_game"], True, "admin in_game after non-admin kick")
+        H.eq(int(admin_still["view"].get("player_count", 0)), 2, "2p view intact")
+        H.eq(len(H.env_payloads(s["bob"], "GAME_ABORTED")), 0, "bob never receives GAME_ABORTED")
+
+        # --- Bob kicked during the match: abort + return to lobby ---
+        admin_aborted = H.env_payloads(s["admin"], "GAME_ABORTED")
+        H.eq(len(admin_aborted), 1, "admin GAME_ABORTED count")
+        H.eq(admin_aborted[0].get("reason"), "player_kicked", "admin GAME_ABORTED reason")
+        H.eq(
+            admin_aborted[0].get("message"),
+            "Игрок исключён администратором. Партия отменена.",
+            "admin GAME_ABORTED message",
+        )
+        admin_abort_ev = H.ev(s["admin"], "game_aborted")
+        H.eq(len(admin_abort_ev), 1, "admin game_aborted event count")
+        H.eq(admin_abort_ev[0].get("reason"), "player_kicked", "admin game_aborted reason")
+        H.eq(
+            admin_abort_ev[0].get("message"),
+            "Игрок исключён администратором. Партия отменена.",
+            "admin game_aborted message",
+        )
+        admin_left = H.env_payloads(s["admin"], "PLAYER_LEFT")
+        H.eq(
+            [(int(p.get("player_id", 0)), str(p.get("reason", ""))) for p in admin_left],
+            [(3, "kicked"), (2, "kicked")],
+            "admin PLAYER_LEFT events",
+        )
+        admin_kick_mark = H.mark_data(s["admin"], "bob_kicked_in_game")
+        H.eq(admin_kick_mark["session_state"], "lobby", "admin session_state after in-game kick")
+        H.eq(admin_kick_mark["in_game"], False, "admin in_game after in-game kick")
+        H.eq(admin_kick_mark["has_resume_token"], True, "admin keeps session after in-game kick")
+        H.eq(admin_kick_mark["view"], {}, "admin view cleared after in-game kick")
+        H.eq(len(admin_kick_mark["lobby"].get("players", [])), 1, "admin alone after in-game kick")
+        H.eq(int(admin_kick_mark["lobby"]["players"][0]["player_id"]), 1, "admin remains")
+        H.eq(int(admin_kick_mark["lobby"]["players"][0]["seat"]), 0, "admin seat compacted")
+        H.eq(admin_kick_mark["lobby"].get("owner_id"), 1, "admin owner after in-game kick")
+        H.eq(admin_kick_mark["lobby"]["you"].get("is_admin"), True, "admin flag kept")
+        H.eq(admin_kick_mark["lobby"]["you"].get("ready"), False, "ready flags reset after abort")
+        H.eq(admin_kick_mark["lobby"].get("can_start"), True, "admin can_start 1p test match")
+        H.expect(
+            any("Bob" in str(n.get("text", "")) for n in H.notices(s["admin"])),
+            "admin did not get a notice about Bob being kicked",
+        )
+
+        bob_left = H.env_payloads(s["bob"], "PLAYER_LEFT")
+        H.eq(
+            [(int(p.get("player_id", 0)), str(p.get("reason", ""))) for p in bob_left],
+            [(3, "kicked"), (2, "kicked")],
+            "bob PLAYER_LEFT events (Carol then self)",
+        )
+        bob_kicked = H.mark_data(s["bob"], "bob_kicked")
+        H.eq(bob_kicked["session_state"], "none", "bob session_state after in-game kick")
+        H.eq(bob_kicked["player_id"], 0, "bob player_id after in-game kick")
+        H.eq(bob_kicked["session_id"], "", "bob session_id after in-game kick")
+        H.eq(bob_kicked["has_resume_token"], False, "bob resume token cleared after in-game kick")
+        H.eq(bob_kicked["lobby"], {}, "bob lobby cleared after in-game kick")
+        H.eq(bob_kicked["view"], {}, "bob view cleared after in-game kick")
+        H.eq(bob_kicked["disconnected_count"], 1, "bob disconnected count")
+        H.eq(bob_kicked["last_envelope"].get("type"), "PLAYER_LEFT", "bob last envelope")
+        cc_disc_bob = [e for e in H.ev(s["bob"], "cc_state") if e.get("state") == "disconnected"]
+        H.eq(cc_disc_bob[-1].get("message"), "Вас исключили из игры.", "bob in-game kick message")
+        bob_disc = H.ev(s["bob"], "disconnected")
+        H.eq(bob_disc[-1].get("reason"), "kicked", "bob disconnected reason")
+        H.eq(bob_disc[-1].get("message"), "Вас исключили из игры.", "bob disconnected message")
+
+        # --- 1-player test match: sole player is the Shogun with 6 Honor ---
+        admin_game1 = H.mark_data(s["admin"], "game1_started")
+        H.eq(admin_game1["session_state"], "in_game", "admin session_state in 1p match")
+        H.eq(admin_game1["in_game"], True, "admin in_game in 1p match")
+        H.eq(admin_game1["view"].get("status"), "in_progress", "1p status")
+        H.eq(int(admin_game1["view"].get("player_count", 0)), 1, "1p player_count")
+        H.eq(int(admin_game1["view"].get("active_player_id", 0)), 1, "1p active player")
+        H.eq(str(admin_game1["view"]["you"]["role"]), "shogun", "1p sole role is shogun")
+        H.eq(str(admin_game1["view"]["you"]["team"]), "shogun_samurai", "1p team")
+        one_players = admin_game1["view"].get("players", [])
+        H.eq(len(one_players), 1, "1p view has one player")
+        H.eq(int(one_players[0]["player_id"]), 1, "1p player id")
+        H.eq(str(one_players[0]["role"]), "shogun", "1p public role is shogun")
+        H.eq(int(one_players[0]["honor"]), 6, "1p shogun starting honor")
+        H.eq(int(admin_game1["view"]["you"].get("weapons_limit", 0)), 1, "1p weapons limit (no 3p Shogun bonus)")
+
+        # --- server logs: admin actions recorded, secrets absent ---
+        H.expect(sc.server.has_log("Администратор исключил игрока: admin_id=1, target_id=3"), "server did not log lobby kick")
+        H.expect(sc.server.has_log("Администратор исключил игрока в партии: admin_id=1, target_id=2"), "server did not log in-game kick")
+        H.expect(sc.server.has_log("партия отменена"), "server did not log match abort")
+        for key, summary in s.items():
+            H.expect(
+                ADMIN_PASSWORD not in json.dumps(summary, ensure_ascii=False),
+                f"admin password leaked to bot summary {key}",
+            )
+            H.expect(
+                not summary["privacy_violations"],
+                f"{key} privacy violations: {summary['privacy_violations']}",
+            )
+        for key in ("admin", "bob", "carol"):
+            H.assert_seq_contiguous(s[key])
+
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -1161,6 +1813,8 @@ TESTS = [
     ("server_loss", test_server_loss),
     ("full_match_3p", test_full_match_3p),
     ("kick_all_lobby", test_kick_all_lobby),
+    ("admin_login_and_owner", test_admin_login_and_owner),
+    ("admin_kick_and_test_start", test_admin_kick_and_test_start),
 ]
 
 

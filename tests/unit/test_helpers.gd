@@ -15,16 +15,16 @@ static func new_rng(seed_value: int = 123456) -> RandomNumberGenerator:
 	return rng
 
 
-static func start(player_count: int = 4, seed_value: int = 42, rng: RandomNumberGenerator = null) -> Dictionary:
+static func start(player_count: int = 4, seed_value: int = 42, rng: RandomNumberGenerator = null, allow_fewer_players: bool = false) -> Dictionary:
 	var players: Array = []
 	for i in player_count:
 		players.append({"player_id": i + 1, "name": "P%d" % (i + 1)})
 	var use_rng: RandomNumberGenerator = rng if rng != null else new_rng(seed_value)
-	return GameEngine.start_game(players, use_rng)
+	return GameEngine.start_game(players, use_rng, allow_fewer_players)
 
 
-static func start_state(player_count: int = 4, seed_value: int = 42):
-	return start(player_count, seed_value)["state"]
+static func start_state(player_count: int = 4, seed_value: int = 42, allow_fewer_players: bool = false):
+	return start(player_count, seed_value, null, allow_fewer_players)["state"]
 
 
 static func act(state, player_id: int, action: Variant, rng: RandomNumberGenerator = null) -> Dictionary:

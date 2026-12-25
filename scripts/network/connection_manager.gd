@@ -59,7 +59,8 @@ func get_state() -> String:
 
 
 ## Starts a new connection. resume_info is null or {player_id, token}.
-func start_connection(address: String, port: int, player_name: String, password: String, resume_info: Variant) -> void:
+## admin_password is optional: non-empty requests an admin login (bypasses invite password).
+func start_connection(address: String, port: int, player_name: String, password: String, resume_info: Variant, admin_password: String = "") -> void:
 	if _state != STATE_IDLE:
 		disconnect_local()
 	_generation += 1
@@ -68,6 +69,7 @@ func start_connection(address: String, port: int, player_name: String, password:
 		"player_name": player_name,
 		"password": password,
 		"resume": resume_info,
+		"admin_password": admin_password,
 	}
 	_state = STATE_CONNECTING
 	state_changed.emit(_state, "")

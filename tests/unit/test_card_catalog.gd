@@ -117,18 +117,24 @@ func test_characters() -> void:
 func test_roles_and_setup_tables() -> void:
 	begin("role sets, Honor setup, hand sizes")
 	var expected_roles := {
+		1: {"shogun": 1, "samurai": 0, "ninja": 0, "ronin": 0},
+		2: {"shogun": 1, "samurai": 0, "ninja": 1, "ronin": 0},
 		3: {"shogun": 1, "samurai": 0, "ninja": 2, "ronin": 0},
 		4: {"shogun": 1, "samurai": 1, "ninja": 2, "ronin": 0},
 		5: {"shogun": 1, "samurai": 1, "ninja": 2, "ronin": 1},
 		6: {"shogun": 1, "samurai": 1, "ninja": 3, "ronin": 1},
 		7: {"shogun": 1, "samurai": 2, "ninja": 3, "ronin": 1},
 	}
-	for n in range(3, 8):
+	for n in range(1, 8):
 		eq(CardCatalog.ROLE_SETS[n], expected_roles[n], "role set for %d players" % n)
 		var total := 0
 		for role in expected_roles[n].keys():
 			total += int(expected_roles[n][role])
 		eq(total, n, "role set sums to player count %d" % n)
+	eq(CardCatalog.starting_honor(1, true), 6, "1p Shogun honor")
+	eq(CardCatalog.starting_honor(1, false), 3, "1p other honor")
+	eq(CardCatalog.starting_honor(2, true), 5, "2p Shogun honor")
+	eq(CardCatalog.starting_honor(2, false), 3, "2p other honor")
 	eq(CardCatalog.starting_honor(3, true), 6, "3p Shogun honor")
 	eq(CardCatalog.starting_honor(3, false), 3, "3p other honor")
 	eq(CardCatalog.starting_honor(4, true), 5, "4p Shogun honor")

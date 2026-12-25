@@ -366,7 +366,14 @@ func _run_plan() -> void:
 		var cmd := str(step.get("cmd", ""))
 		match cmd:
 			"connect":
-				_client.connect_to_server(_host, _port, str(step.get("name", _bot_name)), str(step.get("password", "")), bool(step.get("resume", true)))
+				_client.connect_to_server(
+					_host,
+					_port,
+					str(step.get("name", _bot_name)),
+					str(step.get("password", "")),
+					bool(step.get("resume", true)),
+					str(step.get("admin_password", ""))
+				)
 			"raw_connect":
 				_last_seq = 0
 				Net.connect_to_server(_host, _port)
@@ -390,6 +397,8 @@ func _run_plan() -> void:
 				_client.request_rematch()
 			"kick_all":
 				_client.request_kick_all()
+			"kick_player":
+				_client.request_kick_player(int(step.get("player_id", 0)))
 			"request_state":
 				_client.request_state()
 			"wait_state":
@@ -658,6 +667,8 @@ func _state_snapshot() -> Dictionary:
 		"lobby_owner_id": lobby.get("owner_id", null),
 		"lobby_can_start": bool(lobby.get("can_start", false)),
 		"lobby_is_owner": bool(you.get("is_owner", false)),
+		"lobby_is_admin": bool(you.get("is_admin", false)),
+		"is_admin": bool(_client.is_admin),
 		"lobby_self_ready": bool(you.get("ready", false)),
 		"lobby_ready_count": ready_count,
 		"connected": {},
@@ -718,6 +729,7 @@ func _mark(label: String) -> void:
 		"player_id": _client.player_id,
 		"session_id": _client.session_id,
 		"has_resume_token": _client.resume_token != "",
+		"is_admin": bool(_client.is_admin),
 		"revision": _client.replica.state_revision,
 		"lobby": _client.lobby.duplicate(true),
 		"view": view,

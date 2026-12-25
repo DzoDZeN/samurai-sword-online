@@ -23,6 +23,7 @@ var _you_status: Label = null
 var _ready_btn: Button = null
 var _kick_panel: Control = null
 var _kick_all_btn: Button = null
+var _kick_player_btn: Button = null
 var _start_btn: Button = null
 var _start_hint: Label = null
 var _rematch_btn: Button = null
@@ -162,6 +163,10 @@ func _build() -> void:
 	var kick_box := UiKit.vbox(8)
 	kick_panel.add_child(kick_box)
 	kick_box.add_child(UiKit.label("Управление лобби", 13, UiTheme.GOLD, true))
+	_kick_player_btn = UiKit.button("Исключить игрока…", "DangerButton", 0.0, 42.0)
+	_kick_player_btn.pressed.connect(_on_kick_player_pressed)
+	_kick_player_btn.visible = false
+	kick_box.add_child(_kick_player_btn)
 	_kick_all_btn = UiKit.button("Исключить всех", "DangerButton", 0.0, 42.0)
 	_kick_all_btn.pressed.connect(_on_kick_all_pressed)
 	kick_box.add_child(_kick_all_btn)
@@ -221,6 +226,7 @@ func _apply_lobby() -> void:
 	var you_id := UiTexts.i(you.get("player_id", -1), -1)
 	var you_ready := UiTexts.b(you.get("ready", false))
 	var you_owner := UiTexts.b(you.get("is_owner", false))
+	var you_admin := UiTexts.b(you.get("is_admin", false))
 
 	# Header state chip.
 	UiKit.clear_children(_state_chip_holder)
@@ -235,7 +241,10 @@ func _apply_lobby() -> void:
 			_state_chip_holder.add_child(UiKit.chip(state, UiTheme.MUTED, 13))
 
 	# Player list.
-	_count_label.text = "Игроков: %d из %d (минимум %d)" % [players.size(), max_players, min_players]
+	if you_admin:
+		_count_label.text = "Игроков: %d из %d (админ: от 1)" % [players.size(), max_players]
+	else:
+		_count_label.text = "Игроков: %d из %d (минимум %d)" % [players.size(), max_players, min_players]
 	UiKit.clear_children(_players_box)
 	for entry in players:
 		if typeof(entry) != TYPE_DICTIONARY:
@@ -269,7 +278,7 @@ func _apply_lobby() -> void:
 	if you_name == "":
 		you_name = "Вы"
 	_you_name.text = you_name
-	_you_seat.text = "Место №%d за столом" % (UiTexts.i(you.get("seat", 0)) + 1)
+	_you_seat.text = "Место №%d за столом%s" % [UiTexts.i(you.get("seat", 0)) + 1, " · администратор" if you_admin else ""]
 	if state == "finished":
 		_you_status.text = "Ожидание реванша"
 		_you_status.add_theme_color_override("font_color", UiTheme.ORANGE)
@@ -301,8 +310,9 @@ func _apply_lobby() -> void:
 			_ready_btn.remove_theme_font_override("font")
 			_ready_btn.remove_theme_font_size_override("font_size")
 
-	# Owner-only "kick everyone" control.
+	# Owner-only "kick everyone" and admin-only "kick one" controls.
 	_kick_panel.visible = state == "lobby" and you_owner and players.size() > 1
+	_kick_player_btn.visible = you_admin and players.size() > 1
 
 	# Start / rematch controls.
 	_start_btn.visible = state == "lobby"
@@ -312,7 +322,10 @@ func _apply_lobby() -> void:
 	if state == "lobby":
 		_start_btn.disabled = not (you_owner and can_start)
 		if you_owner:
-			if can_start:
+			if you_admin:
+				_start_hint.text = "Вы — администратор: можно начать тестовую партию с 1–7 игроками без готовности."
+				_start_hint.add_theme_color_override("font_color", UiTheme.GOLD_LIGHT)
+			elif can_start:
 				_start_hint.text = "Все готовы — можно начинать."
 				_start_hint.add_theme_color_override("font_color", UiTheme.GREEN)
 			else:
@@ -341,11 +354,18 @@ func _apply_lobby() -> void:
 
 	# Checklist.
 	UiKit.clear_children(_checklist)
-	var players_ok := players.size() >= min_players and players.size() <= max_players
-	_checklist.add_child(_check_line(players_ok, "Игроков: %d (нужно от %d до %d)" % [players.size(), min_players, max_players]))
-	var all_ready := not players.is_empty() and not_ready.is_empty()
-	_checklist.add_child(_check_line(all_ready, "Все готовы" if all_ready else "Не готовы: " + ", ".join(not_ready)))
-	_checklist.add_child(_check_line(offline.is_empty(), "Все на связи" if offline.is_empty() else "Нет связи: " + ", ".join(offline)))
+	if you_admin:
+		var admin_players_ok := players.size() >= 1 and players.size() <= max_players
+		_checklist.add_child(_check_line(admin_players_ok, "Игроков: %d (админ: от 1 до %d)" % [players.size(), max_players]))
+		_checklist.add_child(_check_line(true, "Готовность не требуется для тестового старта"))
+	else:
+		var players_ok := players.size() >= min_players and players.size() <= max_players
+		_checklist.add_child(_check_line(players_ok, "Игроков: %d (нужно от %d до %d)" % [players.size(), min_players, max_players]))
+		var all_ready := not players.is_empty() and not_ready.is_empty()
+		_checklist.add_child(_check_line(all_ready, "Все готовы" if all_ready else "Не готовы: " + ", ".join(not_ready)))
+		_checklist.add_child(_check_line(offline.is_empty(), "Все на связи" if offline.is_empty() else "Нет связи: " + ", ".join(offline)))
+	if you_admin:
+		_checklist.add_child(_check_line(true, "Вы — администратор"))
 	if you_owner:
 		_checklist.add_child(_check_line(true, "Вы — владелец лобби"))
 	else:
@@ -359,7 +379,10 @@ func _apply_lobby() -> void:
 		_waiting_label.text = "Идёт партия — лобби откроется после её окончания."
 	elif can_start and you_owner:
 		_waiting_banner.visible = true
-		_waiting_label.text = "Всё готово — нажмите «Начать игру»."
+		if you_admin:
+			_waiting_label.text = "Вы — администратор: можно начинать тестовую партию (1–7 игроков)."
+		else:
+			_waiting_label.text = "Всё готово — нажмите «Начать игру»."
 	else:
 		_waiting_banner.visible = true
 		_waiting_label.text = "Ожидаем готовность игроков."
@@ -445,6 +468,62 @@ func _on_kick_all_pressed() -> void:
 func _do_kick_all() -> void:
 	if client != null:
 		client.request_kick_all()
+
+
+func _on_kick_player_pressed() -> void:
+	if ui == null or client == null:
+		return
+	var players: Array = UiTexts.a(_lobby.get("players", []))
+	var you: Dictionary = UiTexts.d(_lobby.get("you", {}))
+	var you_id := UiTexts.i(you.get("player_id", -1), -1)
+	var options: Array = []
+	for raw in players:
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var p: Dictionary = raw
+		var pid := UiTexts.i(p.get("player_id", -1), -1)
+		if pid <= 0 or pid == you_id:
+			continue
+		options.append({
+			"text": UiTexts.s(p.get("name", "Игрок %d" % pid)),
+			"hint": "Место №%d" % (UiTexts.i(p.get("seat", 0)) + 1),
+			"value": pid,
+		})
+	if options.is_empty():
+		ui.toast("В лобби нет других игроков.", "info")
+		return
+	ui.modal_choice(
+		"Исключить игрока",
+		"Кого исключить из лобби?",
+		options,
+		Callable(self, "_on_kick_target_chosen")
+	)
+
+
+func _on_kick_target_chosen(value: Variant) -> void:
+	if value == null or ui == null:
+		return
+	var target_id := UiTexts.i(value, -1)
+	if target_id <= 0:
+		return
+	var target_name := "Игрок %d" % target_id
+	var players: Array = UiTexts.a(_lobby.get("players", []))
+	for raw in players:
+		if typeof(raw) == TYPE_DICTIONARY and UiTexts.i((raw as Dictionary).get("player_id", -1), -1) == target_id:
+			target_name = UiTexts.s((raw as Dictionary).get("name", target_name))
+			break
+	ui.modal_confirm(
+		"Исключить %s?" % target_name,
+		"Игрок будет удалён из лобби и отключён от сервера.",
+		"Исключить",
+		_do_kick_player.bind(target_id),
+		"Отмена"
+	)
+
+
+func _do_kick_player(player_id: int) -> void:
+	if client != null:
+		client.request_kick_player(player_id)
 
 
 func _on_refresh_pressed() -> void:

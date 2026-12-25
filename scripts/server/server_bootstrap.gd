@@ -32,9 +32,10 @@ func _ready() -> void:
 		_finish(1)
 		return
 	_session.log_info("Samurai Sword Online — сервер запущен")
-	_session.log_info("Конфигурация: port=%d, invite_password=%s, grace_seconds=%s, seed=%s, join_rate=%d/%sс, join_timeout=%sс, verbose=%s" % [
+	_session.log_info("Конфигурация: port=%d, invite_password=%s, admin_password=%s, grace_seconds=%s, seed=%s, join_rate=%d/%sс, join_timeout=%sс, verbose=%s" % [
 		port,
 		"set" if str(cfg["invite_password"]) != "" else "not_set",
+		"set" if str(cfg["admin_password"]) != "" else "not_set",
 		str(cfg["grace_seconds"]),
 		str(cfg["seed"]) if int(cfg["seed"]) >= 0 else "random",
 		int(cfg["join_rate_max"]),
@@ -85,6 +86,7 @@ func parse_config() -> Dictionary:
 	var cfg := {
 		"port": NetworkProtocol.DEFAULT_PORT,
 		"invite_password": "",
+		"admin_password": "",
 		"grace_seconds": NetworkProtocol.DEFAULT_RECONNECT_GRACE_SECONDS,
 		"seed": -1,
 		"verbose": false,
@@ -96,6 +98,8 @@ func parse_config() -> Dictionary:
 	var errors: Array = cfg["errors"]
 	var password_file := ""
 	var arg_password_file := ""
+	var admin_password_file := ""
+	var arg_admin_password_file := ""
 
 	# --- Environment ---
 	var env_port := OS.get_environment("SS_PORT")
@@ -107,6 +111,12 @@ func parse_config() -> Dictionary:
 	var env_password_file := OS.get_environment("SS_INVITE_PASSWORD_FILE")
 	if env_password_file != "":
 		password_file = env_password_file
+	var env_admin_password := OS.get_environment("SS_ADMIN_PASSWORD")
+	if env_admin_password != "":
+		cfg["admin_password"] = env_admin_password
+	var env_admin_password_file := OS.get_environment("SS_ADMIN_PASSWORD_FILE")
+	if env_admin_password_file != "":
+		admin_password_file = env_admin_password_file
 	var env_grace := OS.get_environment("SS_GRACE_SECONDS")
 	if env_grace != "":
 		_apply_float(cfg, "grace_seconds", env_grace, 0.0, 86400.0, "SS_GRACE_SECONDS")
@@ -135,6 +145,8 @@ func parse_config() -> Dictionary:
 			_apply_int(cfg, "port", arg.substr(7), 1, 65535, "--port")
 		elif arg.begins_with("--password-file="):
 			arg_password_file = arg.substr(16)
+		elif arg.begins_with("--admin-password-file="):
+			arg_admin_password_file = arg.substr(22)
 		elif arg.begins_with("--grace="):
 			_apply_float(cfg, "grace_seconds", arg.substr(8), 0.0, 86400.0, "--grace")
 		elif arg.begins_with("--seed="):
@@ -148,6 +160,8 @@ func parse_config() -> Dictionary:
 	# Argument file path overrides env file path.
 	if arg_password_file != "":
 		password_file = arg_password_file
+	if arg_admin_password_file != "":
+		admin_password_file = arg_admin_password_file
 
 	# --- Password file takes precedence over SS_INVITE_PASSWORD ---
 	if password_file != "":
@@ -156,6 +170,13 @@ func parse_config() -> Dictionary:
 			cfg["invite_password"] = str(file_password.get("password", ""))
 		else:
 			errors.append("не удалось прочитать файл пароля: " + str(file_password.get("error", "")))
+	# --- Admin password file takes precedence over SS_ADMIN_PASSWORD ---
+	if admin_password_file != "":
+		var file_admin_password: Dictionary = _read_password_file(admin_password_file)
+		if bool(file_admin_password.get("ok", false)):
+			cfg["admin_password"] = str(file_admin_password.get("password", ""))
+		else:
+			errors.append("не удалось прочитать файл пароля администратора: " + str(file_admin_password.get("error", "")))
 	return cfg
 
 

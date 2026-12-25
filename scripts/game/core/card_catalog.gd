@@ -225,6 +225,8 @@ const TEAMS := {
 const TEAM_ORDER := ["shogun_samurai", "ninja", "ronin"]
 
 const ROLE_SETS := {
+	1: {"shogun": 1, "samurai": 0, "ninja": 0, "ronin": 0},
+	2: {"shogun": 1, "samurai": 0, "ninja": 1, "ronin": 0},
 	3: {"shogun": 1, "samurai": 0, "ninja": 2, "ronin": 0},
 	4: {"shogun": 1, "samurai": 1, "ninja": 2, "ronin": 0},
 	5: {"shogun": 1, "samurai": 1, "ninja": 2, "ronin": 1},
@@ -233,7 +235,10 @@ const ROLE_SETS := {
 }
 
 ## Starting Honor by player count: {"shogun": int, "other": int}.
+## 1 and 2 are admin test-match interpretations [И] (docs/game-rules.md §2.1).
 const HONOR_SETUP := {
+	1: {"shogun": 6, "other": 3},
+	2: {"shogun": 5, "other": 3},
 	3: {"shogun": 6, "other": 3},
 	4: {"shogun": 5, "other": 3},
 	5: {"shogun": 5, "other": 3},

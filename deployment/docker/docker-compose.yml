@@ -28,6 +28,7 @@ services:
     environment:
       SS_PORT: "24500"
       SS_INVITE_PASSWORD: "${SS_INVITE_PASSWORD:-}"
+      SS_ADMIN_PASSWORD: "${SS_ADMIN_PASSWORD:-}"
       SS_GRACE_SECONDS: "${SS_GRACE_SECONDS:-120}"
       SS_SEED: "${SS_SEED:-}"
       SS_VERBOSE: "${SS_VERBOSE:-0}"

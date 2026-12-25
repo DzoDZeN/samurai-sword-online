@@ -32,8 +32,9 @@ func is_empty() -> bool:
 
 
 ## Creates a player entry, assigns player_id/seat/token and binds peer_id.
+## Admin players always become the owner while connected.
 ## Returns the entry (Dictionary reference; do not expose resume_token to clients).
-func add_player(player_name: String, peer_id: int) -> Dictionary:
+func add_player(player_name: String, peer_id: int, is_admin: bool = false) -> Dictionary:
 	var pid := _next_player_id
 	_next_player_id += 1
 	var entry := {
@@ -45,11 +46,14 @@ func add_player(player_name: String, peer_id: int) -> Dictionary:
 		"ready": false,
 		"connected": true,
 		"is_owner": false,
+		"is_admin": is_admin,
 		"resume_token": _generate_token(),
 		"token_expires_ms": 0,
 	}
 	_players[pid] = entry
-	if _owner_id <= 0 or not _players.has(_owner_id) or not bool(_players[_owner_id]["connected"]):
+	if is_admin:
+		_set_owner(pid)
+	elif _owner_id <= 0 or not _players.has(_owner_id) or not bool(_players[_owner_id]["connected"]):
 		_set_owner(pid)
 	return entry
 
@@ -78,6 +82,12 @@ func remove_by_peer(peer_id: int) -> Dictionary:
 
 func has_player(player_id: int) -> bool:
 	return _players.has(player_id)
+
+
+func is_admin(player_id: int) -> bool:
+	if not _players.has(player_id):
+		return false
+	return bool(_players[player_id].get("is_admin", false))
 
 
 func get_entry(player_id: int) -> Dictionary:
@@ -218,9 +228,14 @@ func set_owner(player_id: int) -> void:
 	_set_owner(player_id)
 
 
-## Keeps the current owner when still connected; otherwise elects the first
-## connected player in seat order. Returns the (possibly new) owner id, 0 if none.
+## A connected admin always has priority for ownership; otherwise keeps the
+## current owner when still connected; otherwise elects the first connected
+## player in seat order. Returns the (possibly new) owner id, 0 if none.
 func reassign_owner() -> int:
+	var admin_id := _connected_admin_id()
+	if admin_id > 0:
+		_set_owner(admin_id)
+		return _owner_id
 	if _owner_id > 0 and _players.has(_owner_id) and bool(_players[_owner_id]["connected"]):
 		_set_owner(_owner_id)
 		return _owner_id
@@ -230,6 +245,13 @@ func reassign_owner() -> int:
 			_set_owner(int(entry["player_id"]))
 			break
 	return _owner_id
+
+
+func _connected_admin_id() -> int:
+	for entry in get_entries_in_seat_order():
+		if bool(entry.get("is_admin", false)) and bool(entry["connected"]):
+			return int(entry["player_id"])
+	return 0
 
 
 func _set_owner(player_id: int) -> void:

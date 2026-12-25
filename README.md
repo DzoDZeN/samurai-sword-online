@@ -74,9 +74,20 @@ $godot = "D:\tools\godot-4.8-stable\Godot_v4.8-stable_win64_console.exe"
 все нажимают «Готов» → владелец запускает партию (3–7 игроков).
 
 Настройка сервера — переменные окружения (`SS_PORT`, `SS_INVITE_PASSWORD`,
-`SS_INVITE_PASSWORD_FILE`, `SS_GRACE_SECONDS`, ...) или аргументы после `--`
-(`--port=`, `--seed=`, `--grace=`, `--verbose`); полная таблица — в
-`docs/architecture.md` §2 и `docs/development-guide.md`.
+`SS_INVITE_PASSWORD_FILE`, `SS_ADMIN_PASSWORD`, `SS_ADMIN_PASSWORD_FILE`,
+`SS_GRACE_SECONDS`, ...) или аргументы после `--`
+(`--port=`, `--seed=`, `--grace=`, `--verbose`, `--admin-password-file=`); полная
+таблица — в `docs/architecture.md` §2 и `docs/development-guide.md`.
+
+**Режим администратора (личный).** Если на сервере задан `SS_ADMIN_PASSWORD`,
+внизу экрана подключения клиента появляется неприметная кнопка «Войти как
+админ» (пароль администратора заменяет пригласительный). Администратор
+автоматически становится владельцем лобби, может исключать игроков (в лобби,
+после партии и во время партии — с её отменой и возвратом в лобби) и запускать
+тестовую партию с 1–7 игроками без готовности остальных. Пустой
+`SS_ADMIN_PASSWORD` полностью отключает админ-вход. Подробности —
+`docs/network-protocol.md` (§8), `docs/game-rules.md` (§11.1),
+`docs/deployment.md` (§6).
 
 ## Тесты
 
@@ -84,13 +95,13 @@ $godot = "D:\tools\godot-4.8-stable\Godot_v4.8-stable_win64_console.exe"
 python tools/run_all_tests.py              # unit + network + integration + ui (все шаги)
 python tools/run_all_tests.py --only=unit  # только unit (~1 с)
 python tools/run_all_tests.py --only=ui    # headless-проверка всех mock-экранов
-python tools/run_network_tests.py --list   # 15 сетевых сценариев
+python tools/run_network_tests.py --list   # 17 сетевых сценариев
 python tools/run_integration_tests.py --list # 4 интеграционных сценария
 .\tools\run_all_tests.ps1                  # то же в PowerShell
 ```
 
-Ожидаемые сводки: `UNIT TESTS: 12 suites, ... 0 failures`, `NETWORK TESTS: 15/15 passed`,
-`INTEGRATION TESTS: 4/4 passed`, `UI MOCK SMOKE: 14/14 screens passed`.
+Ожидаемые сводки: `UNIT TESTS: 12 suites, ... 0 failures`, `NETWORK TESTS: 17/17 passed`,
+`INTEGRATION TESTS: 4/4 passed`, `UI MOCK SMOKE: 19/19 screens passed`.
 
 Предпросмотр UI без сервера:
 
@@ -167,13 +178,14 @@ docker compose -f deployment/docker/docker-compose.yml logs -f
 
 ## Безопасность (важно)
 
-- **ENet/UDP не шифрует трафик.** Пригласительный пароль передаётся открытым
-  текстом и является простой проверкой доступа, а не криптографической защитой.
-  Не используйте важные пароли; для игры через недоверенные сети применяйте VPN
-  (например, WireGuard).
-- Пароль сервера хранится только в env/файле (`/etc/samurai-sword/server.env`,
-  `invite_password` с правами 0640), не в Git и не в логах (в лог пишется лишь
-  `invite_password=set|not_set`).
+- **ENet/UDP не шифрует трафик.** Пригласительный пароль и пароль администратора
+  передаются открытым текстом и являются простой проверкой доступа, а не
+  криптографической защитой. Не используйте важные пароли; для игры через
+  недоверенные сети применяйте VPN (например, WireGuard).
+- Пароли сервера хранятся только в env/файле (`/etc/samurai-sword/server.env`,
+  `invite_password`/`admin_password` с правами 0640 или env Docker), не в Git и
+  не в логах (в лог пишется лишь `invite_password=set|not_set` и
+  `admin_password=set|not_set`).
 - Сервер не принимает от клиента состояние игры; лимиты размера/структуры
   сообщений, рейт-лимит JOIN и отключение нарушителей описаны в
   `docs/network-protocol.md` §9.

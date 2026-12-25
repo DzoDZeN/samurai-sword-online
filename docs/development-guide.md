@@ -68,6 +68,8 @@ $godot = "D:\tools\godot-4.8-stable\Godot_v4.8-stable_win64_console.exe"
 | `SS_PORT` | `--port=N` | `24500` | UDP-порт |
 | `SS_INVITE_PASSWORD` | — | пусто | пригласительный пароль |
 | `SS_INVITE_PASSWORD_FILE` | `--password-file=PATH` | — | файл с паролем (первая строка) |
+| `SS_ADMIN_PASSWORD` | — | пусто | пароль входа администратора (пусто = админ-вход отключён) |
+| `SS_ADMIN_PASSWORD_FILE` | `--admin-password-file=PATH` | — | файл с паролем администратора (первая строка; приоритет над `SS_ADMIN_PASSWORD`) |
 | `SS_GRACE_SECONDS` | `--grace=N` | `120` | тайм-аут переподключения, с |
 | `SS_SEED` | `--seed=N` | случайный | зерно RNG |
 | `SS_VERBOSE` | `--verbose` | выкл. | подробные логи |
@@ -86,11 +88,17 @@ $env:SS_INVITE_PASSWORD = "test-pass"
 
 ```
 [server] Samurai Sword Online — сервер запущен
-[server] Конфигурация: port=24600, invite_password=set, grace_seconds=120.0, seed=random, ...
+[server] Конфигурация: port=24600, invite_password=set, admin_password=not_set, grace_seconds=120.0, seed=random, ...
 ```
 
-Пароль в лог не выводится (только `set`/`not_set`). Остановка — `Ctrl+C` или
+Пароли в лог не выводятся (только `set`/`not_set`). Остановка — `Ctrl+C` или
 закрытие процесса; при получении сигнала завершения сервер закрывает сокет.
+
+Для локальной проверки админ-функционала задайте `$env:SS_ADMIN_PASSWORD = "..."`
+перед запуском сервера: в клиенте внизу экрана подключения появится кнопка
+«Войти как админ» (пароль администратора заменяет пригласительный), админ
+становится владельцем лобби, может исключать игроков (в т. ч. в партии) и
+запускать тестовую партию с 1–7 игроками без готовности.
 
 ## 4. Запуск клиента
 
@@ -139,6 +147,8 @@ Resume-токены на диск не пишутся.
 python tools/ui_preview.py --screen menu
 python tools/ui_preview.py --screen connection --state error
 python tools/ui_preview.py --screen lobby --state all_ready
+python tools/ui_preview.py --screen lobby --state admin
+python tools/ui_preview.py --screen table --state admin
 python tools/ui_preview.py --screen table --state discard
 python tools/ui_preview.py --screen pending --pending battle_cry
 python tools/ui_preview.py --screen result --state swordmaster
@@ -152,7 +162,7 @@ PowerShell-обёртка: `.\tools\ui_preview.ps1 --screen pending --pending pa
 |---|---|
 | `--screen` | `menu`, `connection`, `lobby`, `table`, `pending`, `result` |
 | `--pending` (для `pending`, по умолчанию `parry`) | `parry`, `battle_cry`, `jujutsu`, `bushido`, `ieyasu_draw` |
-| `--state` | `all_ready` (лобби), `finished` (лобби/стол), `error` (connection/lobby/table), `discard` / `waiting` / `nobunaga` (стол), `swordmaster` (результат), `rules` / `settings` (меню — сразу открыть диалог), `pending_<тип>` (сокращение для стола) |
+| `--state` | `all_ready` (лобби), `finished` (лобби/стол), `error` (connection/lobby/table), `discard` / `waiting` / `nobunaga` (стол), `swordmaster` (результат), `rules` / `settings` (меню — сразу открыть диалог), `pending_<тип>` (сокращение для стола), `admin` / `admin_<state>` (лобби/стол — админ-превью: кнопки исключения, подсказки тестового старта) |
 | `--select` | uid/идентификатор выбранной карты (подсветка) |
 | `--shot PATH` | сохранить PNG и выйти (нужно окно, не `--headless`) |
 | `--headless` / `--exit` | без окна / выйти после прогрева кадров |
@@ -215,10 +225,10 @@ python tools/run_all_tests.py --list
 
 | Шаг | Что делает | Ориентир по времени | Сводка |
 |---|---|---|---|
-| `unit` | `godot --headless --path . --script res://tests/unit/run_unit_tests.gd` (12 наборов) | ~1 с | `UNIT TESTS: 12 suites, 51609 checks, 0 failures, ...` |
-| `network` | `tests/network/run_network_tests.py`: реальный headless-сервер + headless-боты, 15 сценариев | ~1–2 мин | `NETWORK TESTS: 15/15 passed, ...` |
+| `unit` | `godot --headless --path . --script res://tests/unit/run_unit_tests.gd` (12 наборов) | ~1 с | `UNIT TESTS: 12 suites, 51704 checks, 0 failures, ...` |
+| `network` | `tests/network/run_network_tests.py`: реальный headless-сервер + headless-боты, 17 сценариев | ~1–2 мин | `NETWORK TESTS: 17/17 passed, ...` |
 | `integration` | `tests/integration/run_integration_tests.py`: 1 сервер + ≥2 отдельных клиентских процесса, 4 сценария | ~11 с | `INTEGRATION TESTS: 4/4 passed, ...` |
-| `ui` | 14 headless-прогонов mock-экранов (см. §5) | ~14 с | `UI MOCK SMOKE: 14/14 screens passed` |
+| `ui` | 19 headless-прогонов mock-экранов (см. §5) | ~18 с | `UI MOCK SMOKE: 19/19 screens passed` |
 
 Требуется около 100–150 секунд на полный прогон. Если `GODOT_BIN` не задан,
 раннеры берут локальный порт `D:\tools\godot-4.8-stable\...`.
@@ -230,9 +240,10 @@ python tools/run_all_tests.py --list
 .\tools\run_unit_tests.ps1
 & $godot --headless --path . --script res://tests/unit/run_unit_tests.gd
 
-# Network E2E (15 сценариев; фильтр по подстроке имени, список)
+# Network E2E (17 сценариев; фильтр по подстроке имени, список)
 python tools/run_network_tests.py --list
 python tools/run_network_tests.py --only=resume
+python tools/run_network_tests.py --only=admin
 
 # Integration (4 сценария)
 python tools/run_integration_tests.py --list
@@ -247,7 +258,7 @@ python tools/run_all_tests.py --only=ui
 `join_timeout_and_unjoined_violations`, `malformed_and_oversized_envelopes`,
 `game_protocol_rejections`, `leave_in_game_aborts`, `full_match_and_rematch`,
 `disconnect_and_resume`, `resume_timeout`, `server_loss`, `full_match_3p`,
-`kick_all_lobby`.
+`kick_all_lobby`, `admin_login_and_owner`, `admin_kick_and_test_start`.
 
 Сценарии integration: `lobby_start_views`, `turn_actions_sync`,
 `disconnect_resume_full_match`, `full_match_rematch_second_match`.
@@ -277,7 +288,8 @@ python tools/run_all_tests.py --only=ui
 `test_victory`, `test_card_catalog`, `test_engine_robustness`,
 `test_random_playouts`, `test_updater`. Покрыты: раздача/роли/персонажи, ход и фазы,
 парирование и модификаторы урона, все карты и персонажи, победы (Honor,
-Swordmaster, конец колоды), 3 игрока, защита от некорректных действий,
+Swordmaster, конец колоды), 3 игрока, тестовые партии на 1–2 игрока
+(наборы ролей, честь, Swordmaster-дуэль), защита от некорректных действий,
 случайные разыгровки и стресс-тесты, а также автообновление (сравнение версий,
 разбор релиза GitHub, проверка скачанного exe, команда установки).
 50 000+ проверок за ~0.7 с.

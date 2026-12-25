@@ -54,10 +54,10 @@
 
 | type | payload | Когда | Ответ сервера |
 |---|---|---|---|
-| `JOIN_REQUEST` | `{player_name: String, password: String, resume: null \| {player_id: int, token: String}}` | Первое сообщение после установки ENet-соединения | `JOIN_ACCEPTED` или `JOIN_REJECTED` (+ разрыв) |
+| `JOIN_REQUEST` | `{player_name: String, password: String, admin_password?: String, resume: null \| {player_id: int, token: String}}` | Первое сообщение после установки ENet-соединения | `JOIN_ACCEPTED` или `JOIN_REJECTED` (+ разрыв) |
 | `PLAYER_READY` | `{}` | В лобби | `LOBBY_UPDATED` всем |
 | `PLAYER_NOT_READY` | `{}` | В лобби | `LOBBY_UPDATED` всем |
-| `START_GAME` | `{}` | Владелец лобби, все Ready, 3–7 игроков | `GAME_STARTED` всем или `ACTION_REJECTED` |
+| `START_GAME` | `{}` | Владелец лобби: все Ready, 3–7 игроков; админ-владелец: 1–7 игроков без готовности | `GAME_STARTED` всем или `ACTION_REJECTED` |
 | `PLAY_CARD` | `{action: {type:"play_card", card_uid:int, target_id?:int, mode?:"hand"\|"property", property_uid?:int}}` | Свой ход, фаза Play | `GAME_STATE_UPDATED` всем или `ACTION_REJECTED` |
 | `USE_ABILITY` | `{action: {type:"use_ability", ability:"nobunaga_draw"}}` | Свой ход, фаза Play | то же |
 | `END_TURN` | `{action: {type:"end_turn"}}` | Свой ход, фаза Play (рука ≤ 7) | то же |
@@ -66,6 +66,7 @@
 | `REQUEST_GAME_STATE` | `{}` | В любой момент после входа | `GAME_STATE` (только отправителю) |
 | `REMATCH_REQUEST` | `{}` | Состояние FINISHED, запрос владельца | `SESSION_RESET` всем |
 | `KICK_ALL` | `{}` | Владелец лобби, состояние LOBBY | `PLAYER_LEFT {reason:"kicked"}` исключённым и владельцу, `LOBBY_UPDATED` владельцу; исключённым — разрыв после `KICK_DELAY_SECONDS` |
+| `KICK_PLAYER` | `{player_id: int}` | Только администратор (`is_admin`), любое состояние; нельзя исключить себя | В LOBBY/FINISHED: `PLAYER_LEFT {reason:"kicked"}` исключённому и остальным, `LOBBY_UPDATED` остальным; исключённому — разрыв после `KICK_DELAY_SECONDS`. В IN_GAME: партия прерывается (`GAME_ABORTED {reason:"player_kicked"}`), затем `PLAYER_LEFT` и `LOBBY_UPDATED` вернувшимся в лобби; исключённому — `PLAYER_LEFT` + разрыв. Ошибки: `NOT_ADMIN`, `INVALID_TARGET` |
 | `LEAVE_SESSION` | `{}` | В любой момент | `PLAYER_LEFT` остальным, разрыв; в игре — `GAME_ABORTED` |
 
 > `SELECT_TARGET` из первоначального списка команд не выделен в отдельный тип: цель передаётся в `PLAY_CARD.payload.action.target_id` (атомарность: действие с целью — один запрос).
@@ -85,7 +86,7 @@
 | `GAME_STATE_UPDATED` | `{view: PlayerGameView, events: [Event]}` | Каждому — персональный view; `events` — только что произошедшие публичные игровые события |
 | `GAME_STATE` | `{view: PlayerGameView}` | Запросившему (`REQUEST_GAME_STATE`) |
 | `GAME_FINISHED` | `{result: Result, view: PlayerGameView}` | Всем (view с раскрытыми ролями) |
-| `GAME_ABORTED` | `{reason:String, message:String}` | Всем (партия прервана из-за отключения/выхода; сессия возвращается в LOBBY, лобби приходит следующим `LOBBY_UPDATED`) |
+| `GAME_ABORTED` | `{reason:"player_left"\|"reconnect_timeout"\|"player_kicked", message:String}` | Всем оставшимся в партии (сессия возвращается в LOBBY, лобби приходит следующим `LOBBY_UPDATED`; исключённому администратором игроку вместо этого приходит `PLAYER_LEFT {reason:"kicked"}`) |
 | `SESSION_RESET` | `{lobby: LobbyView, reason:"rematch"}` | Всем (переход FINISHED → LOBBY) |
 | `ACTION_REJECTED` | `{request_id:int, code:String, message:String}` | Отправителю отклонённого запроса |
 | `ERROR` | `{code:String, message:String, request_id?:int}` | Отправителю (ошибки формата, рейт-лимит и т. п.) |
@@ -102,6 +103,8 @@
 | `NAME_TAKEN` | Имя уже занято (без учёта регистра) |
 | `PASSWORD_REQUIRED` | На сервере задан пароль, а клиент его не передал |
 | `PASSWORD_INCORRECT` | Неверный пароль |
+| `ADMIN_PASSWORD_INCORRECT` | Передан непустой `admin_password`, но он не совпадает с `SS_ADMIN_PASSWORD` сервера |
+| `ADMIN_DISABLED` | Передан непустой `admin_password`, но вход администратора на сервере отключён (`SS_ADMIN_PASSWORD` не задан) |
 | `PROTOCOL_MISMATCH` | `protocol_version` не совпадает |
 | `RATE_LIMITED` | Слишком много попыток входа (по IP) |
 | `RESUME_FAILED` | Передан неверный/просроченный resume-токен |
@@ -112,7 +115,7 @@
 
 ### 4.2. Отказ в действии (`ACTION_REJECTED.code`)
 
-`NOT_IN_SESSION`, `NOT_IN_LOBBY`, `NOT_OWNER`, `CANNOT_START` (в `message` — причина: не все готовы / мало или много игроков), `GAME_NOT_RUNNING`, `GAME_ALREADY_RUNNING`, `GAME_OVER`, `NOT_YOUR_TURN`, `PENDING_RESPONSE`, `NOT_PENDING_ACTOR`, `STALE_REVISION`, `DUPLICATE_REQUEST` (не ошибка: повторно отправляется прежний ответ/состояние), `UNKNOWN_ACTION`, `UNKNOWN_MESSAGE`, `INVALID_PAYLOAD`, `CARD_NOT_IN_HAND`, `CARD_NOT_IN_PLAY`, `INVALID_TARGET`, `TARGET_HARMLESS`, `TARGET_TOO_FAR`, `WEAPON_LIMIT_REACHED`, `BUSHIDO_ALREADY_IN_PLAY`, `PARRY_NOT_ACTIVE`, `ABILITY_UNAVAILABLE`, `HAND_TOO_LARGE`, `INVALID_DISCARD`, `INVALID_DECISION`, `NOT_APPLICABLE`, `TOO_MANY_VIOLATIONS`.
+`NOT_IN_SESSION`, `NOT_IN_LOBBY`, `NOT_OWNER`, `NOT_ADMIN` (действие доступно только администратору, например `KICK_PLAYER`), `CANNOT_START` (в `message` — причина: не все готовы / мало или много игроков), `GAME_NOT_RUNNING`, `GAME_ALREADY_RUNNING`, `GAME_OVER`, `NOT_YOUR_TURN`, `PENDING_RESPONSE`, `NOT_PENDING_ACTOR`, `STALE_REVISION`, `DUPLICATE_REQUEST` (не ошибка: повторно отправляется прежний ответ/состояние), `UNKNOWN_ACTION`, `UNKNOWN_MESSAGE`, `INVALID_PAYLOAD`, `CARD_NOT_IN_HAND`, `CARD_NOT_IN_PLAY`, `INVALID_TARGET` (для `KICK_PLAYER` — «Игрок не найден.» / «Нельзя исключить самого себя.»), `TARGET_HARMLESS`, `TARGET_TOO_FAR`, `WEAPON_LIMIT_REACHED`, `BUSHIDO_ALREADY_IN_PLAY`, `PARRY_NOT_ACTIVE`, `ABILITY_UNAVAILABLE`, `HAND_TOO_LARGE`, `INVALID_DISCARD`, `INVALID_DECISION`, `NOT_APPLICABLE`, `TOO_MANY_VIOLATIONS`.
 
 ## 5. Модели представлений (views)
 
@@ -127,11 +130,11 @@
   "lobby_revision": 5,                          // растёт при каждом изменении лобби
   "owner_id": 3,                                // player_id владельца или null
   "min_players": 3, "max_players": 7,
-  "can_start": false,                           // персонально для получателя: owner && state==lobby && 3<=N<=7 && все ready
+  "can_start": false,                           // персонально для получателя: owner && state==lobby && 3<=N<=7 && все ready; для админа-владельца: 1<=N<=7 без проверки готовности
   "players": [                                  // в порядке мест (seat) = порядке входа
     {"player_id": 3, "name": "Vlad", "seat": 0, "ready": true, "is_owner": true, "connected": true}
   ],
-  "you": {"player_id": 1, "seat": 2, "is_owner": false, "ready": false}
+  "you": {"player_id": 1, "seat": 2, "is_owner": false, "is_admin": false, "ready": false}
 }
 ```
 
@@ -261,8 +264,10 @@
    - проверяет размер/формат конверта и `protocol_version`;
    - проверяет рейт-лимит по IP (`JOIN_RATE_MAX` попыток за `JOIN_RATE_WINDOW_SECONDS`);
    - при `resume != null` пытается восстановить участника по `player_id + token` (только если он в статусе disconnected и таймер ожидания не истёк; в состоянии FINISHED допускается, если участник ещё в реестре);
-   - иначе валидирует имя, уникальность имени, пароль (если задан), состояние комнаты (в `IN_GAME` новые игроки отклоняются с `GAME_IN_PROGRESS`) и вместимость (`MAX_PLAYERS = 7`);
-   - при успехе: регистрирует участника, шлёт `JOIN_ACCEPTED` (с персональным `LobbyView`; при восстановлении в идущей партии — ещё `view`), остальным в лобби — `PLAYER_JOINED` + `LOBBY_UPDATED`; при восстановлении в игре — остальным `PLAYER_CONNECTED` и `GAME_STATE_UPDATED` (обновлённый `connected`);
+   - иначе валидирует имя, уникальность имени, пароль/админ-вход, состояние комнаты (в `IN_GAME` новые игроки отклоняются с `GAME_IN_PROGRESS`) и вместимость (`MAX_PLAYERS = 7`);
+     - если в `JOIN_REQUEST.payload` передан непустой `admin_password`: при пустом `SS_ADMIN_PASSWORD` на сервере — `ADMIN_DISABLED`, при несовпадении — `ADMIN_PASSWORD_INCORRECT`; при успехе пригласительный пароль не проверяется, вход получает флаг `is_admin`;
+     - иначе — обычная проверка пригласительного пароля (`PASSWORD_REQUIRED`/`PASSWORD_INCORRECT`, если он задан);
+   - при успехе: регистрирует участника (админ сразу становится владельцем лобби, см. §8), шлёт `JOIN_ACCEPTED` (с персональным `LobbyView`; при восстановлении в идущей партии — ещё `view`), остальным в лобби — `PLAYER_JOINED` + `LOBBY_UPDATED`; при восстановлении в игре — остальным `PLAYER_CONNECTED` и `GAME_STATE_UPDATED` (обновлённый `connected`);
    - при отказе: `JOIN_REJECTED` и разрыв соединения через `KICK_DELAY_SECONDS = 0.5` с (`Net.disconnect_peer(peer_id)`), чтобы reliable-конверт с причиной отказа успел дойти до клиента; до разрыва peer помечен `kicked`, его сообщения игнорируются.
 4. Подключившийся peer, не отправивший валидный `JOIN_REQUEST` за `JOIN_TIMEOUT_SECONDS = 10`, отключается.
 5. Любое сообщение, кроме `JOIN_REQUEST`, от не вошедшего peer отклоняется (`ERROR code=NOT_IN_SESSION`); после `MAX_VIOLATIONS = 3` нарушений peer помечается `kicked`, ему отправляется `ERROR code=TOO_MANY_VIOLATIONS` и соединение разрывается через те же 0.5 с (`KICK_DELAY_SECONDS`), чтобы ошибка дошла до клиента.
@@ -277,7 +282,7 @@
 
 ## 8. Отключения и восстановление
 
-- **LOBBY**: отключение = немедленное удаление из реестра; остальным `PLAYER_LEFT` + `LOBBY_UPDATED`; при необходимости владелец переназначается (первый по seat среди оставшихся подключённых).
+- **LOBBY**: отключение = немедленное удаление из реестра; остальным `PLAYER_LEFT` + `LOBBY_UPDATED`; при необходимости владелец переназначается (подключённый администратор, иначе первый по seat среди оставшихся подключённых).
 - **IN_GAME**: участник помечается `connected = false`, место сохраняется. Остальным: `PLAYER_DISCONNECTED` и `GAME_STATE_UPDATED`. Запускается таймер `reconnect_grace_seconds` (по умолчанию 120 с). Пока игрок не вернулся, партия не «пропускает» его: если требуется его действие/ответ — игра ждёт; если нет — остальные могут продолжать. Если игрок не вернулся за отведённое время — партия **прерывается**: `GAME_ABORTED {reason:"reconnect_timeout"}`, участник удаляется из реестра, оставшиеся возвращаются в LOBBY (готовность сбрасывается), всем отправляется `LOBBY_UPDATED`.
 - **Восстановление**: клиент сохраняет `player_id` и `token` (в памяти; токен не пишется в настройки на диск). При подключении отправляет `JOIN_REQUEST.resume`. Сервер сверяет токен; при успехе обновляет `peer_id`, `connected = true`, шлёт `JOIN_ACCEPTED {..., view}` и остальным `PLAYER_CONNECTED` + `GAME_STATE_UPDATED` (и `LOBBY_UPDATED` при необходимости).
 - **LEAVE_SESSION** в IN_GAME: немедленная отмена партии (`GAME_ABORTED {reason:"player_left"}`), участник удаляется, остальные в LOBBY.
@@ -285,11 +290,13 @@
 - **FINISHED**: отключение удаляет участника из реестра (как в лобби); владелец переназначается; если участников не осталось — сессия сбрасывается в пустое лобби.
 - **REMATCH_REQUEST** (только владелец, состояние FINISHED): результат очищается, `ready` сбрасываются, состояние → LOBBY, всем `SESSION_RESET {lobby, reason:"rematch"}`.
 - **KICK_ALL** (только владелец, состояние LOBBY): все остальные участники удаляются из реестра (их таймеры переподключения отменяются, resume-токены аннулируются), seat'ы оставшихся сжимаются (`compact_seats`), `lobby_revision` увеличивается на 1. Каждому исключённому и владельцу отправляется `PLAYER_LEFT {player_id, name, reason:"kicked"}`, затем владельцу — `LOBBY_UPDATED`. Исключённым соединение разрывается через `KICK_DELAY_SECONDS` (0.5 с), чтобы reliable-сообщение `PLAYER_LEFT` успело дойти. Клиент, получивший `PLAYER_LEFT` о себе с `reason:"kicked"`, очищает resume-токен, сбрасывает локальные view и показывает экран подключения с сообщением «Вас исключили из лобби.». Запрос не от владельца / не в LOBBY отклоняется через `ACTION_REJECTED` (`NOT_OWNER` / `NOT_IN_LOBBY`). Если владелец в лобби один, запрос — no-op: владельцу отправляется `LOBBY_UPDATED` без изменения `lobby_revision`.
+- **Администратор** (`is_admin`, вход с `admin_password`): всегда назначается владельцем (`owner_id == player_id`, `LobbyView.you.is_admin == true`); при выходе/отключении админа владение возвращается подключённому администратору, иначе первому подключённому по seat. В лобби `can_start` для админа-владельца не требует готовности и допускает 1–7 игроков (`GameEngine.start_game(..., allow_fewer_players=true)`); обычные правила старта (3–7, все ready) для остальных не меняются.
+- **KICK_PLAYER** (`{player_id:int}`, только администратор; `NOT_ADMIN` для остальных; `INVALID_TARGET` с сообщениями «Игрок не найден.» / «Нельзя исключить самого себя.»): в LOBBY/FINISHED игрок удаляется из реестра (таймеры отменяются, resume-токен аннулируется), seat'ы сжимаются, `PLAYER_LEFT {reason:"kicked"}` отправляется исключённому и остальным, остальным — `LOBBY_UPDATED`; исключённому соединение разрывается через `KICK_DELAY_SECONDS`. В IN_GAME партия прерывается: `GAME_ABORTED {reason:"player_kicked", message:"Игрок исключён администратором. Партия отменена."}` оставшимся, исключённому — `PLAYER_LEFT {reason:"kicked"}`, комната возвращается в LOBBY (готовность сбрасывается, места сжимаются, владелец переназначается), затем `LOBBY_UPDATED`. Клиент исключённого получает сообщение «Вас исключили из лобби.» или «Вас исключили из игры.» (в зависимости от того, шла ли партия) и очищает resume-токен.
 
 ## 9. Безопасность и ограничения MVP
 
 - ENet/UDP **не шифрует** трафик. Пригласительный пароль передаётся в `JOIN_REQUEST` и проверяется на сервере; это простая проверка доступа, а не криптографическая защита. Не используйте важные пароли. Для усиления в будущем — VPN (WireGuard) или DTLS/шифрование канала.
-- Пароль хранится только в переменных окружения / файле окружения systemd (не в Git, не в логах). В логах — только факт «пароль задан/не задан».
+- Пароли (пригласительный и администратора) хранятся только в переменных окружения / файле окружения systemd или отдельном файле (не в Git, не в логах). В логах — только факт «пароль задан/не задан» (`invite_password=set|not_set`, `admin_password=set|not_set`), а также `admin=true|false` при входе. Пустой `SS_ADMIN_PASSWORD` полностью отключает админ-вход (`ADMIN_DISABLED`).
 - Сервер: лимит входящих сообщений (32768 байт, проверяется до разбора RPC), проверка типов, глубины (8) и числа узлов (4096), лимит частоты `JOIN_REQUEST` по IP (`JOIN_RATE_MAX = 5` за `JOIN_RATE_WINDOW_SECONDS = 60`), отключение после 3 нарушений формата (с задержкой 0.5 с, чтобы `ERROR` доставлялся), таймаут подключения без JOIN (`JOIN_TIMEOUT_SECONDS = 10`), `max_clients = MAX_PLAYERS + 2 = 9` на уровне ENet.
 - Сервер не принимает от клиента никаких данных о состоянии игры.
 - Сервер слушает только один UDP-порт (по умолчанию 24500); административных портов нет.

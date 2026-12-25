@@ -98,7 +98,7 @@ sudo ./deployment/scripts/update_server.sh --rollback
 готового экспорта `export/server/` и каталога `deployment/docker/`:
 
 ```bash
-cp deployment/docker/.env.example deployment/docker/.env   # задайте SS_INVITE_PASSWORD и SS_HOST_PORT
+cp deployment/docker/.env.example deployment/docker/.env   # задайте SS_INVITE_PASSWORD, SS_ADMIN_PASSWORD и SS_HOST_PORT
 docker compose -f deployment/docker/docker-compose.yml up -d --build
 docker compose -f deployment/docker/docker-compose.yml logs -f
 ```
@@ -110,11 +110,12 @@ docker compose -f deployment/docker/docker-compose.yml logs -f
 
 ## Безопасность
 
-- ENet/UDP **не шифрует** трафик; пригласительный пароль — проверка доступа, а
-  не криптографическая защита. Для игры через интернет при необходимости
-  используйте VPN (например, WireGuard).
-- Пароль хранится только в `/etc/samurai-sword/*` (0640) или переменных
-  окружения systemd; в Git, логи и сообщения скриптов он не попадает.
+- ENet/UDP **не шифрует** трафик; пригласительный пароль и пароль администратора —
+  проверка доступа, а не криптографическая защита. Для игры через интернет при
+  необходимости используйте VPN (например, WireGuard).
+- Пароли хранятся только в `/etc/samurai-sword/*` (0640), переменных окружения
+  systemd или env Docker-контейнера; в Git, логи и сообщения скриптов они не
+  попадают. Пустой `SS_ADMIN_PASSWORD` отключает админ-вход.
 - Сервис работает не от root, с пустым набором capabilities и `ProtectSystem=strict`.
 - Сервер слушает один UDP-порт; административных портов и HTTP/REST нет.
 

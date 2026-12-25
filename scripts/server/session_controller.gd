@@ -10,6 +10,7 @@ const GameServerController = preload("res://scripts/server/game_server_controlle
 
 const MSG_ABORT_PLAYER_LEFT := "Игрок покинул партию. Партия отменена."
 const MSG_ABORT_RECONNECT_TIMEOUT := "Игрок не вернулся в партию. Партия отменена."
+const MSG_ABORT_PLAYER_KICKED := "Игрок исключён администратором. Партия отменена."
 
 var session_id: String = ""
 var state: String = NetworkProtocol.LOBBY_STATE_LOBBY
@@ -20,6 +21,7 @@ var game = null
 
 var _session = null
 var _invite_password: String = ""
+var _admin_password: String = ""
 var _grace_seconds: float = NetworkProtocol.DEFAULT_RECONNECT_GRACE_SECONDS
 var _seed: int = -1
 var _removal_timers: Dictionary = {}   # player_id:int -> generation:int
@@ -29,6 +31,7 @@ var _timer_counter: int = 0
 func setup(session, config: Dictionary) -> void:
 	_session = session
 	_invite_password = str(config.get("invite_password", ""))
+	_admin_password = str(config.get("admin_password", ""))
 	_grace_seconds = float(config.get("grace_seconds", NetworkProtocol.DEFAULT_RECONNECT_GRACE_SECONDS))
 	_seed = int(config.get("seed", -1))
 	session_id = _generate_session_id()
@@ -69,26 +72,38 @@ func handle_join_request(peer_id: int, request: Dictionary) -> void:
 func _handle_new_join(peer_id: int, v: Dictionary) -> void:
 	var player_name := str(v.get("player_name", ""))
 	var password := str(v.get("password", ""))
+	var admin_password := str(v.get("admin_password", ""))
 	# Docs order: name validity (done), name uniqueness, password, room state, capacity.
 	if registry.is_name_taken(player_name):
 		_reject(peer_id, NetworkProtocol.ERR_NAME_TAKEN, "", "имя занято")
 		return
-	var pw: Dictionary = _check_password(password)
-	if not bool(pw.get("ok", false)):
-		var pw_code := str(pw.get("code", NetworkProtocol.ERR_PASSWORD_INCORRECT))
-		_reject(peer_id, pw_code, "", "неверный пароль")
-		return
+	var is_admin := false
+	if admin_password != "":
+		# Admin login replaces the invite password and grants the admin flag.
+		if _admin_password == "":
+			_reject(peer_id, NetworkProtocol.ERR_ADMIN_DISABLED, "", "вход администратора отключён")
+			return
+		if admin_password != _admin_password:
+			_reject(peer_id, NetworkProtocol.ERR_ADMIN_PASSWORD_INCORRECT, "", "неверный пароль администратора")
+			return
+		is_admin = true
+	else:
+		var pw: Dictionary = _check_password(password)
+		if not bool(pw.get("ok", false)):
+			var pw_code := str(pw.get("code", NetworkProtocol.ERR_PASSWORD_INCORRECT))
+			_reject(peer_id, pw_code, "", "неверный пароль")
+			return
 	if state == NetworkProtocol.LOBBY_STATE_IN_GAME:
 		_reject(peer_id, NetworkProtocol.ERR_GAME_IN_PROGRESS, "", "идёт партия")
 		return
 	if registry.count() >= NetworkProtocol.MAX_PLAYERS:
 		_reject(peer_id, NetworkProtocol.ERR_SERVER_FULL, "", "нет свободных мест")
 		return
-	var entry: Dictionary = registry.add_player(player_name, peer_id)
+	var entry: Dictionary = registry.add_player(player_name, peer_id, is_admin)
 	var pid := int(entry["player_id"])
 	lobby_revision += 1
 	_session.mark_joined(peer_id, pid)
-	_log("Игрок вошёл: %s (player_id=%d, peer_id=%d, seat=%d, state=%s, ip=%s)" % [player_name, pid, peer_id, int(entry["seat"]), state, _session.get_peer_ip(peer_id)])
+	_log("Игрок вошёл: %s (player_id=%d, peer_id=%d, seat=%d, state=%s, admin=%s, ip=%s)" % [player_name, pid, peer_id, int(entry["seat"]), state, str(is_admin), _session.get_peer_ip(peer_id)])
 	var accepted := {
 		"player_id": pid,
 		"token": str(entry["resume_token"]),
@@ -142,6 +157,7 @@ func _resume_in_game(peer_id: int, entry: Dictionary) -> void:
 	var old_peer := int(entry["peer_id"])
 	registry.attach_peer(pid, peer_id)
 	_cancel_removal(pid)
+	registry.reassign_owner()
 	game.clear_request_cache(pid)
 	_session.mark_joined(peer_id, pid)
 	if old_peer > 0 and old_peer != peer_id:
@@ -169,6 +185,7 @@ func _resume_in_room(peer_id: int, entry: Dictionary) -> void:
 	var old_peer := int(entry["peer_id"])
 	registry.attach_peer(pid, peer_id)
 	_cancel_removal(pid)
+	registry.reassign_owner()
 	_session.mark_joined(peer_id, pid)
 	if old_peer > 0 and old_peer != peer_id:
 		_session.kick_peer(old_peer)
@@ -238,6 +255,8 @@ func handle_message(peer_id: int, request: Dictionary) -> void:
 			_handle_rematch(pid, rid)
 		NetworkProtocol.C2S_KICK_ALL:
 			_handle_kick_all(pid, rid)
+		NetworkProtocol.C2S_KICK_PLAYER:
+			_handle_kick_player(pid, request, rid)
 		NetworkProtocol.C2S_LEAVE_SESSION:
 			_handle_leave(pid, entry)
 		_:
@@ -272,7 +291,9 @@ func _handle_start_game(pid: int, rid: int) -> void:
 	for e in entries:
 		if bool(e["connected"]):
 			players.append({"player_id": int(e["player_id"]), "name": str(e["name"])})
-	if players.size() < NetworkProtocol.MIN_PLAYERS or players.size() > NetworkProtocol.MAX_PLAYERS:
+	var is_admin: bool = registry.is_admin(pid)
+	var min_count: int = 1 if is_admin else NetworkProtocol.MIN_PLAYERS
+	if players.size() < min_count or players.size() > NetworkProtocol.MAX_PLAYERS:
 		send_action_rejected(pid, rid, NetworkProtocol.ERR_CANNOT_START, "Недопустимое число игроков.")
 		return
 	var rng := RandomNumberGenerator.new()
@@ -280,7 +301,7 @@ func _handle_start_game(pid: int, rid: int) -> void:
 		rng.seed = _seed
 	else:
 		rng.randomize()
-	var res: Dictionary = game.start_match(players, rng)
+	var res: Dictionary = game.start_match(players, rng, is_admin)
 	if not bool(res.get("ok", false)):
 		var code := str(res.get("code", NetworkProtocol.ERR_CANNOT_START))
 		if code == "":
@@ -373,6 +394,79 @@ func _handle_kick_all(pid: int, rid: int) -> void:
 	for k in kicked:
 		names.append(str(k["name"]))
 	_log("Владелец исключил всех из лобби: player_id=%d, исключено=%d (%s)" % [pid, kicked.size(), ", ".join(names)])
+
+
+## Admin kicks one player. In LOBBY/FINISHED the player is simply removed;
+## in IN_GAME the match is aborted and the room returns to LOBBY.
+func _handle_kick_player(pid: int, request: Dictionary, rid: int) -> void:
+	var payload: Variant = request.get("payload", {})
+	if typeof(payload) != TYPE_DICTIONARY:
+		send_action_rejected(pid, rid, NetworkProtocol.ERR_INVALID_PAYLOAD, "")
+		return
+	var target_raw: Variant = (payload as Dictionary).get("player_id", null)
+	if typeof(target_raw) != TYPE_INT:
+		send_action_rejected(pid, rid, NetworkProtocol.ERR_INVALID_PAYLOAD, "Не указан игрок для исключения.")
+		return
+	var target_id := int(target_raw)
+	var check: Dictionary = lobby.can_kick_player(pid, target_id)
+	if not bool(check.get("ok", false)):
+		send_action_rejected(pid, rid, str(check.get("code", NetworkProtocol.ERR_NOT_ADMIN)), str(check.get("message", "")))
+		return
+	var target_entry: Dictionary = registry.get_entry(target_id)
+	var target_name := str(target_entry.get("name", ""))
+	var target_peer := int(target_entry.get("peer_id", 0))
+	if state == NetworkProtocol.LOBBY_STATE_IN_GAME and game.is_active():
+		_kick_player_in_game(pid, target_id, target_name, target_peer)
+		return
+	_cancel_removal(target_id)
+	registry.remove_player(target_id)
+	registry.compact_seats()
+	registry.reassign_owner()
+	lobby_revision += 1
+	var left_payload := {
+		"player_id": target_id,
+		"name": target_name,
+		"reason": "kicked",
+	}
+	if target_peer > 0:
+		_send(target_peer, NetworkProtocol.S2C_PLAYER_LEFT, left_payload, lobby_revision)
+	for e in registry.get_connected_entries():
+		_send(int(e["peer_id"]), NetworkProtocol.S2C_PLAYER_LEFT, left_payload, lobby_revision)
+	_broadcast_lobby_updated()
+	if target_peer > 0:
+		_session.kick_peer_delayed(target_peer)
+	_log("Администратор исключил игрока: admin_id=%d, target_id=%d, name=%s, state=%s" % [pid, target_id, target_name, state])
+
+
+func _kick_player_in_game(pid: int, target_id: int, target_name: String, target_peer: int) -> void:
+	var rev := _revision()
+	game.abort()
+	state = NetworkProtocol.LOBBY_STATE_LOBBY
+	_removal_timers.clear()
+	_cancel_removal(target_id)
+	registry.remove_player(target_id)
+	registry.compact_seats()
+	registry.reset_ready()
+	registry.reassign_owner()
+	lobby_revision += 1
+	var left_payload := {
+		"player_id": target_id,
+		"name": target_name,
+		"reason": "kicked",
+	}
+	if target_peer > 0:
+		_send(target_peer, NetworkProtocol.S2C_PLAYER_LEFT, left_payload, lobby_revision)
+	for e in registry.get_connected_entries():
+		var peer := int(e["peer_id"])
+		_send(peer, NetworkProtocol.S2C_GAME_ABORTED, {
+			"reason": "player_kicked",
+			"message": MSG_ABORT_PLAYER_KICKED,
+		}, rev)
+		_send(peer, NetworkProtocol.S2C_PLAYER_LEFT, left_payload, lobby_revision)
+	_broadcast_lobby_updated()
+	if target_peer > 0:
+		_session.kick_peer_delayed(target_peer)
+	_log("Администратор исключил игрока в партии: admin_id=%d, target_id=%d, name=%s — партия отменена" % [pid, target_id, target_name])
 
 
 func _do_rematch() -> void:

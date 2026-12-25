@@ -45,6 +45,7 @@ const C2S_RESPOND := "RESPOND"
 const C2S_REQUEST_GAME_STATE := "REQUEST_GAME_STATE"
 const C2S_REMATCH_REQUEST := "REMATCH_REQUEST"
 const C2S_KICK_ALL := "KICK_ALL"
+const C2S_KICK_PLAYER := "KICK_PLAYER"
 const C2S_LEAVE_SESSION := "LEAVE_SESSION"
 
 const C2S_TYPES := [
@@ -60,6 +61,7 @@ const C2S_TYPES := [
 	C2S_REQUEST_GAME_STATE,
 	C2S_REMATCH_REQUEST,
 	C2S_KICK_ALL,
+	C2S_KICK_PLAYER,
 	C2S_LEAVE_SESSION,
 ]
 
@@ -106,6 +108,8 @@ const ERR_NAME_INVALID := "NAME_INVALID"
 const ERR_NAME_TAKEN := "NAME_TAKEN"
 const ERR_PASSWORD_REQUIRED := "PASSWORD_REQUIRED"
 const ERR_PASSWORD_INCORRECT := "PASSWORD_INCORRECT"
+const ERR_ADMIN_PASSWORD_INCORRECT := "ADMIN_PASSWORD_INCORRECT"
+const ERR_ADMIN_DISABLED := "ADMIN_DISABLED"
 const ERR_PROTOCOL_MISMATCH := "PROTOCOL_MISMATCH"
 const ERR_RATE_LIMITED := "RATE_LIMITED"
 const ERR_RESUME_FAILED := "RESUME_FAILED"
@@ -116,6 +120,7 @@ const ERR_SERVER_SHUTTING_DOWN := "SERVER_SHUTTING_DOWN"
 const ERR_NOT_IN_SESSION := "NOT_IN_SESSION"
 const ERR_NOT_IN_LOBBY := "NOT_IN_LOBBY"
 const ERR_NOT_OWNER := "NOT_OWNER"
+const ERR_NOT_ADMIN := "NOT_ADMIN"
 const ERR_CANNOT_START := "CANNOT_START"
 const ERR_GAME_NOT_RUNNING := "GAME_NOT_RUNNING"
 const ERR_GAME_ALREADY_RUNNING := "GAME_ALREADY_RUNNING"
@@ -151,6 +156,8 @@ const ERROR_MESSAGES := {
 	ERR_NAME_TAKEN: "Это имя уже занято. Выберите другое.",
 	ERR_PASSWORD_REQUIRED: "Для входа на сервер нужен пароль.",
 	ERR_PASSWORD_INCORRECT: "Неверный пароль.",
+	ERR_ADMIN_PASSWORD_INCORRECT: "Неверный пароль администратора.",
+	ERR_ADMIN_DISABLED: "Вход администратора отключён на сервере.",
 	ERR_PROTOCOL_MISMATCH: "Версия клиента несовместима с сервером. Обновите игру.",
 	ERR_RATE_LIMITED: "Слишком много попыток входа. Подождите минуту и попробуйте снова.",
 	ERR_RESUME_FAILED: "Не удалось восстановить место в партии. Войдите заново.",
@@ -159,6 +166,7 @@ const ERROR_MESSAGES := {
 	ERR_NOT_IN_SESSION: "Вы ещё не вошли в игровую сессию.",
 	ERR_NOT_IN_LOBBY: "Это действие доступно только в лобби.",
 	ERR_NOT_OWNER: "Это действие может выполнить только владелец лобби.",
+	ERR_NOT_ADMIN: "Это действие доступно только администратору.",
 	ERR_CANNOT_START: "Нельзя начать игру: нужно от 3 до 7 игроков, и все должны быть готовы.",
 	ERR_GAME_NOT_RUNNING: "Партия сейчас не идёт.",
 	ERR_GAME_ALREADY_RUNNING: "Партия уже идёт.",
@@ -405,7 +413,8 @@ static func validate_player_name(player_name: Variant) -> Dictionary:
 
 
 ## Validates JOIN_REQUEST payload.
-## Returns {ok, code, message, player_name, password, resume} where resume is null or {player_id:int, token:String}.
+## Returns {ok, code, message, player_name, password, admin_password, resume}
+## where resume is null or {player_id:int, token:String}.
 static func validate_join_payload(payload: Dictionary) -> Dictionary:
 	var name_result := validate_player_name(payload.get("player_name", null))
 	if not name_result["ok"]:
@@ -415,6 +424,12 @@ static func validate_join_payload(payload: Dictionary) -> Dictionary:
 		return {"ok": false, "code": ERR_BAD_REQUEST, "message": describe_error(ERR_BAD_REQUEST)}
 	var password: String = password_raw
 	if password.length() > MAX_STRING_LENGTH:
+		return {"ok": false, "code": ERR_BAD_REQUEST, "message": describe_error(ERR_BAD_REQUEST)}
+	var admin_password_raw: Variant = payload.get("admin_password", "")
+	if typeof(admin_password_raw) != TYPE_STRING:
+		return {"ok": false, "code": ERR_BAD_REQUEST, "message": describe_error(ERR_BAD_REQUEST)}
+	var admin_password: String = admin_password_raw
+	if admin_password.length() > MAX_STRING_LENGTH:
 		return {"ok": false, "code": ERR_BAD_REQUEST, "message": describe_error(ERR_BAD_REQUEST)}
 	var resume_out: Variant = null
 	var resume_raw: Variant = payload.get("resume", null)
@@ -433,5 +448,6 @@ static func validate_join_payload(payload: Dictionary) -> Dictionary:
 		"message": "",
 		"player_name": name_result["name"],
 		"password": password,
+		"admin_password": admin_password,
 		"resume": resume_out,
 	}

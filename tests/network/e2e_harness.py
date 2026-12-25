@@ -37,6 +37,8 @@ SERVER_ENV_KEYS = (
     "SS_PORT",
     "SS_INVITE_PASSWORD",
     "SS_INVITE_PASSWORD_FILE",
+    "SS_ADMIN_PASSWORD",
+    "SS_ADMIN_PASSWORD_FILE",
     "SS_GRACE_SECONDS",
     "SS_SEED",
     "SS_VERBOSE",
@@ -154,6 +156,7 @@ class ServerProc(LineProcess):
         port: int | None = None,
         *,
         password: str | None = None,
+        admin_password: str | None = None,
         grace: float | None = None,
         seed: int | None = None,
         join_rate_max: int | None = None,
@@ -164,9 +167,12 @@ class ServerProc(LineProcess):
     ):
         self.port = port or free_udp_port()
         self.password = password
+        self.admin_password = admin_password
         env = clean_env()
         if password:
             env["SS_INVITE_PASSWORD"] = password
+        if admin_password:
+            env["SS_ADMIN_PASSWORD"] = admin_password
         args = [
             GODOT,
             "--headless",
@@ -224,11 +230,15 @@ class ServerProc(LineProcess):
                 out.append(line)
         return out
 
-    def secret_leaks(self, password: str | None = None) -> list[str]:
+    def secret_leaks(
+        self, password: str | None = None, admin_password: str | None = None
+    ) -> list[str]:
         leaks: list[str] = []
         text = self.log_text()
         if password and password in text:
             leaks.append("invite password appears in server log")
+        if admin_password and admin_password in text:
+            leaks.append("admin password appears in server log")
         if HEX32_RE.search(text):
             leaks.append("32-hex token-like string appears in server log")
         return leaks
@@ -336,12 +346,19 @@ def mark(label: str) -> dict:
     return {"cmd": "mark", "label": label}
 
 
-def connect(name: str | None = None, password: str | None = None, resume: bool = True) -> dict:
+def connect(
+    name: str | None = None,
+    password: str | None = None,
+    resume: bool = True,
+    admin_password: str | None = None,
+) -> dict:
     step: dict = {"cmd": "connect"}
     if name is not None:
         step["name"] = name
     if password is not None:
         step["password"] = password
+    if admin_password is not None:
+        step["admin_password"] = admin_password
     if not resume:
         step["resume"] = False
     return step
@@ -371,6 +388,10 @@ def rematch() -> dict:
 
 def kick_all() -> dict:
     return {"cmd": "kick_all"}
+
+
+def kick_player(player_id: int) -> dict:
+    return {"cmd": "kick_player", "player_id": int(player_id)}
 
 
 def request_state() -> dict:
@@ -476,12 +497,13 @@ class Scenario:
         *,
         player_name: str | None = None,
         password: str | None = None,
+        admin_password: str | None = None,
         auto_connect: bool = True,
     ) -> BotProc:
         name = player_name or key
         full_steps: list[dict] = []
         if auto_connect:
-            full_steps.append(connect(name, password=password))
+            full_steps.append(connect(name, password=password, admin_password=admin_password))
         full_steps.extend(steps)
         plan = {
             "host": "127.0.0.1",
@@ -554,17 +576,26 @@ class Scenario:
         expect(not summary.get("privacy_violations"), f"bot {key} privacy_violations={summary.get('privacy_violations')}")
 
     # -- assertions / diagnostics ------------------------------------------
-    def assert_server_log_clean(self, *, password: str | None = None) -> None:
+    def assert_server_log_clean(
+        self, *, password: str | None = None, admin_password: str | None = None
+    ) -> None:
         errs = self.server.unexpected_errors()
         expect(not errs, f"unexpected server errors: {errs}")
         leaks = self.server.secret_leaks(
-            password if password is not None else self.server.password
+            password if password is not None else self.server.password,
+            admin_password if admin_password is not None else self.server.admin_password,
         )
         expect(not leaks, f"server log leaks: {leaks}")
 
-    def finish(self, timeout: float = 35.0, *, password: str | None = None) -> dict[str, dict]:
+    def finish(
+        self,
+        timeout: float = 35.0,
+        *,
+        password: str | None = None,
+        admin_password: str | None = None,
+    ) -> dict[str, dict]:
         summaries = self.collect(timeout=timeout)
-        self.assert_server_log_clean(password=password)
+        self.assert_server_log_clean(password=password, admin_password=admin_password)
         return summaries
 
 

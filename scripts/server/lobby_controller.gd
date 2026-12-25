@@ -38,6 +38,23 @@ func can_start(player_id: int) -> Dictionary:
 	if not _registry.is_owner(player_id):
 		return _fail(NetworkProtocol.ERR_NOT_OWNER)
 	var n: int = _registry.count()
+	var is_admin: bool = _registry.is_admin(player_id)
+	if is_admin:
+		# Admin may start a test match with any player count (1..MAX) and
+		# without waiting for ready flags.
+		if n < 1:
+			return {
+				"ok": false,
+				"code": NetworkProtocol.ERR_CANNOT_START,
+				"message": "В комнате нет игроков.",
+			}
+		if n > NetworkProtocol.MAX_PLAYERS:
+			return {
+				"ok": false,
+				"code": NetworkProtocol.ERR_CANNOT_START,
+				"message": "Слишком много игроков: максимум %d, сейчас %d." % [NetworkProtocol.MAX_PLAYERS, n],
+			}
+		return {"ok": true, "code": "", "message": ""}
 	if n < NetworkProtocol.MIN_PLAYERS:
 		return {
 			"ok": false,
@@ -71,6 +88,20 @@ func can_kick_all(player_id: int) -> Dictionary:
 	return {"ok": true, "code": "", "message": ""}
 
 
+## Checks whether player_id (admin) may kick target_player_id.
+## Returns {ok: bool, code: String, message: String}.
+func can_kick_player(player_id: int, target_player_id: int) -> Dictionary:
+	if not _registry.has_player(player_id):
+		return _fail(NetworkProtocol.ERR_NOT_IN_SESSION)
+	if not _registry.is_admin(player_id):
+		return _fail(NetworkProtocol.ERR_NOT_ADMIN)
+	if target_player_id <= 0 or not _registry.has_player(target_player_id):
+		return {"ok": false, "code": NetworkProtocol.ERR_INVALID_TARGET, "message": "Игрок не найден."}
+	if target_player_id == player_id:
+		return {"ok": false, "code": NetworkProtocol.ERR_INVALID_TARGET, "message": "Нельзя исключить самого себя."}
+	return {"ok": true, "code": "", "message": ""}
+
+
 ## Personal LobbyView for viewer_id (docs/network-protocol.md §5.1).
 func build_lobby_view(viewer_id: int) -> Dictionary:
 	var owner_id: int = _registry.get_owner_id()
@@ -89,6 +120,7 @@ func build_lobby_view(viewer_id: int) -> Dictionary:
 		"player_id": viewer_id,
 		"seat": int(me.get("seat", 0)),
 		"is_owner": viewer_id > 0 and owner_id == viewer_id,
+		"is_admin": _registry.is_admin(viewer_id),
 		"ready": bool(me.get("ready", false)),
 	}
 	var can_start_personal: bool = (

@@ -46,10 +46,11 @@ func abort() -> void:
 
 
 ## Starts a match. players: Array of {player_id:int, name:String} in seat order.
+## allow_fewer_players is used by admin test matches (1..7 players).
 ## Returns {ok, code, message, state, events}.
-func start_match(players: Array, rng: RandomNumberGenerator) -> Dictionary:
+func start_match(players: Array, rng: RandomNumberGenerator, allow_fewer_players: bool = false) -> Dictionary:
 	clear()
-	var result: Variant = GameEngine.start_game(players, rng)
+	var result: Variant = GameEngine.start_game(players, rng, allow_fewer_players)
 	if typeof(result) != TYPE_DICTIONARY:
 		return {"ok": false, "code": NetworkProtocol.ERR_CANNOT_START, "message": "Не удалось запустить партию.", "state": null, "events": []}
 	var res: Dictionary = result

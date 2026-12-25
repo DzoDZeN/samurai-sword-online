@@ -10,6 +10,7 @@ const NP = preload("res://scripts/network/network_protocol.gd")
 
 func run_all() -> void:
 	test_start_validation()
+	test_admin_test_match_player_counts()
 	test_setup_for_every_player_count()
 	test_setup_starting_player_and_events()
 	test_setup_determinism_and_independence()
@@ -35,6 +36,7 @@ func test_start_validation() -> void:
 		var r: Dictionary = GameEngine.start_game(_players(n), rng)
 		check(not r["ok"], "player count %d rejected" % n)
 		eq(r["code"], NP.ERR_INVALID_PAYLOAD, "player count %d code" % n)
+		eq(str(r["message"]), "Нужно от 3 до 7 игроков.", "player count %d message" % n)
 		eq(r["state"], null, "player count %d -> no state" % n)
 
 	var bad_entries: Array = [
@@ -52,6 +54,71 @@ func test_start_validation() -> void:
 		check(not rb["ok"], "bad entry rejected: %s" % str(entries))
 		eq(rb["code"], NP.ERR_INVALID_PAYLOAD, "bad entry code: %s" % str(entries))
 		eq(rb["state"], null, "bad entry -> no state")
+
+
+## Admin test matches may start with 1..7 players (docs/game-rules.md §2.1 [И]).
+func test_admin_test_match_player_counts() -> void:
+	begin("start_game: admin test match allows 1..7 players")
+	var rng: RandomNumberGenerator = H.new_rng(7)
+	for n in [0, 8, 9]:
+		var bad: Dictionary = GameEngine.start_game(_players(n), rng, true)
+		check(not bad["ok"], "test match count %d rejected" % n)
+		eq(bad["code"], NP.ERR_INVALID_PAYLOAD, "test match count %d code" % n)
+		eq(str(bad["message"]), "Для тестовой партии нужно от 1 до 7 игроков.", "test match count %d message" % n)
+		eq(bad["state"], null, "test match count %d -> no state" % n)
+
+	# 1 player: the sole player is the Shogun with 6 Honor.
+	var r1: Dictionary = GameEngine.start_game(_players(1), H.new_rng(11), true)
+	check(bool(r1.get("ok", false)), "1-player test match starts: %s" % str(r1.get("message", "")))
+	if bool(r1.get("ok", false)):
+		var st1 = r1["state"]
+		eq(st1.player_count, 1, "1p player_count")
+		eq(st1.seat_order, [1], "1p seat order")
+		eq(st1.shogun_id, 1, "1p shogun id")
+		eq(st1.status, Enums.STATUS_IN_PROGRESS, "1p in progress")
+		var p1 = st1.players[1]
+		eq(p1.role, Enums.ROLE_SHOGUN, "1p sole role is shogun")
+		eq(p1.team, Enums.TEAM_SHOGUN_SAMURAI, "1p team")
+		eq(p1.ninja_stars, 0, "1p no ninja stars")
+		eq(p1.honor, CardCatalog.starting_honor(1, true), "1p starting honor")
+		eq(p1.honor, 6, "1p shogun honor 6")
+		check(p1.hand.size() >= 6, "1p hand holds 4 initial + 2 drawn cards (or more after auto-pass)")
+		eq(st1.cards.size(), 90, "1p all 90 card instances exist")
+		check(CardCatalog.CHARACTERS.has(p1.character), "1p valid character")
+
+	# 2 players: Shogun (5 Honor) + Ninja (3 Honor, 1..3 stars).
+	for seed_value in [21, 22, 23]:
+		var r2: Dictionary = GameEngine.start_game(_players(2), H.new_rng(seed_value), true)
+		check(bool(r2.get("ok", false)), "2-player test match starts: %s" % str(r2.get("message", "")))
+		if not bool(r2.get("ok", false)):
+			continue
+		var st2 = r2["state"]
+		eq(st2.player_count, 2, "2p player_count")
+		eq(st2.status, Enums.STATUS_IN_PROGRESS, "2p in progress")
+		var roles: Array = []
+		for pid in st2.seat_order:
+			roles.append(st2.players[int(pid)].role)
+		roles.sort()
+		eq(roles, [Enums.ROLE_NINJA, Enums.ROLE_SHOGUN], "2p roles: one shogun and one ninja")
+		for pid2 in st2.seat_order:
+			var pp = st2.players[int(pid2)]
+			if pp.role == Enums.ROLE_SHOGUN:
+				eq(pp.honor, 5, "2p shogun honor 5")
+			else:
+				eq(pp.honor, 3, "2p ninja honor 3")
+				check(int(pp.ninja_stars) >= 1 and int(pp.ninja_stars) <= 3, "2p ninja stars in 1..3")
+		var shogun_p = st2.players[st2.shogun_id]
+		check(shogun_p.hand.size() >= 6, "2p shogun hand holds 4 initial + 2 drawn cards (or more after auto-pass)")
+		var other_id: int = 2 if st2.shogun_id == 1 else 1
+		check(st2.players[other_id].hand.size() >= 5, "2p ninja hand holds 5 cards (or more after auto-pass)")
+		eq(st2.cards.size(), 90, "2p all 90 card instances exist")
+
+	# 3..7 players also start with the flag.
+	for n3 in range(3, 8):
+		var rn: Dictionary = GameEngine.start_game(_players(n3), H.new_rng(40 + n3), true)
+		check(bool(rn.get("ok", false)), "test match with %d players starts" % n3)
+		if bool(rn.get("ok", false)):
+			eq(rn["state"].player_count, n3, "test match %dp player_count" % n3)
 
 
 func _role_of_set(role_set: Dictionary, role: String) -> int:

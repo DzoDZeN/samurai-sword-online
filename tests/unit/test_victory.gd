@@ -29,12 +29,14 @@ func run_all() -> void:
 	test_swordmaster_ally_not_awarded()
 	test_honor_priority_over_swordmaster()
 	test_three_player_no_swordmaster()
+	test_two_player_swordmaster()
 	test_actions_rejected_after_game_over()
 
 
-## Builds a deterministic 4..7 player state with fixed roles, honors and characters.
+## Builds a deterministic state with fixed roles, honors and characters.
+## 1..2 player states use the admin test-match flag (docs/game-rules.md §2.1 [И]).
 func _prep(n: int, roles: Array, honors: Array, chars: Array = []):
-	var st = H.start_state(n, 101)
+	var st = H.start_state(n, 101, n < 3)
 	H.set_roles(st, roles)
 	for i in n:
 		st.players[i + 1].honor = int(honors[i])
@@ -96,6 +98,11 @@ func test_multiplier_table() -> void:
 	eq(CardCatalog.multiplier(Enums.ROLE_NINJA, 4, 2, 2), 2, "4p Ninja higher of 1/2 x2")
 	eq(CardCatalog.multiplier(Enums.ROLE_NINJA, 4, 1, 2), 1, "4p Ninja lower of 1/2 x1")
 	eq(CardCatalog.multiplier(Enums.ROLE_NINJA, 4, 3, 2), 2, "4p Ninja stars >= top x2")
+	# 1..2 players (admin test matches)
+	eq(CardCatalog.multiplier(Enums.ROLE_SHOGUN, 1), 1, "Shogun 1p x1")
+	eq(CardCatalog.multiplier(Enums.ROLE_SHOGUN, 2), 1, "Shogun 2p x1")
+	eq(CardCatalog.multiplier(Enums.ROLE_NINJA, 2, 2, 2), 1, "Ninja 2p x1")
+	eq(CardCatalog.multiplier(Enums.ROLE_RONIN, 2), 0, "Ronin n/a in 2p -> 0")
 	# Ronin
 	eq(CardCatalog.multiplier(Enums.ROLE_RONIN, 3), 0, "Ronin n/a in 3p -> 0")
 	eq(CardCatalog.multiplier(Enums.ROLE_RONIN, 4), 0, "Ronin n/a in 4p -> 0")
@@ -631,6 +638,31 @@ func test_swordmaster_cross_team() -> void:
 	eq(int(_team_row(st5.result, Enums.TEAM_RONIN)["score"]), 8, "Ronin score 8")
 	eq(int(_team_row(st5.result, Enums.TEAM_NINJA)["score"]), 5, "Ninja score 5")
 	eq(st5.result["winner_player_ids"], [5], "winner ids [5] (checked against score)")
+
+
+## 2-player admin test match (docs/game-rules.md §2.1, §10.4 [И]): a duel also ends by Swordmaster.
+func test_two_player_swordmaster() -> void:
+	begin("victory: Swordmaster in a 2-player admin test match (Shogun + Ninja duel)")
+	# p1 Shogun (honor 5), p2 Ninja 2* (honor 3). p1 has 1 Resilience left; p2 defeats p1.
+	var st2 = _prep(2, [Enums.ROLE_SHOGUN, [Enums.ROLE_NINJA, 2]], [5, 3])
+	H.set_hand(st2, 1, ["armor"])
+	H.set_hand(st2, 2, ["bo"])
+	st2.players[1].resilience = 1
+	H.make_active(st2, 2)
+	var res2: Dictionary = H.act(st2, 2, {"type": "play_card", "card_uid": H.hand_uid(st2, 2, "bo"), "target_id": 1})
+	ok(res2, "2p: Ninja defeats the Shogun")
+	eq(st2.status, Enums.STATUS_FINISHED, "2p game finished")
+	eq(str(st2.result.get("reason", "")), Enums.REASON_VICTORY_OF_SWORDMASTER, "2p reason victory_of_swordmaster")
+	check(st2.result["swordmaster_player_id"] != null, "2p swordmaster_player_id is set")
+	eq(int(st2.result["swordmaster_player_id"]), 2, "2p swordmaster_player_id = 2")
+	eq(str(st2.result["winner_team"]), Enums.TEAM_NINJA, "2p winner_team = ninja")
+	eq(st2.result["winner_player_ids"], [2], "2p winner ids [2]")
+	eq(st2.result["deadly_strike"], _no_deadly(), "2p no deadly strike (different teams)")
+	eq(st2.players[1].honor, 4, "2p defeated Shogun 5 -> 4")
+	eq(st2.players[2].honor, 4, "2p Ninja 3 -> 4")
+	eq(bool(_player_row(st2.result, 2)["is_winner"]), true, "2p Ninja is winner")
+	eq(bool(_player_row(st2.result, 1)["is_winner"]), false, "2p Shogun is not winner")
+	eq(str(H.find_event(res2["events"], Events.GAME_FINISHED).get("reason", "")), Enums.REASON_VICTORY_OF_SWORDMASTER, "2p game_finished reason")
 
 
 func test_swordmaster_ally_not_awarded() -> void:

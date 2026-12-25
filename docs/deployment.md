@@ -130,10 +130,10 @@ ss -lunp | grep 24500        # должен слушаться UDP 24500
 
 ```
 [server] Samurai Sword Online — сервер запущен
-[server] Конфигурация: port=24500, invite_password=set, grace_seconds=120.0, seed=random, join_rate=5/60.0с, join_timeout=10.0с, verbose=false
+[server] Конфигурация: port=24500, invite_password=set, admin_password=not_set, grace_seconds=120.0, seed=random, join_rate=5/60.0с, join_timeout=10.0с, verbose=false
 ```
 
-Пароль сам по себе в лог не пишется (только `set`/`not_set`).
+Пароли сами по себе в лог не пишутся (только `set`/`not_set`).
 
 ## 5. Firewall и сеть
 
@@ -164,6 +164,8 @@ HTTP/REST и веб-интерфейса нет.
 | `SS_PORT` | `--port=N` | `24500` | UDP-порт |
 | `SS_INVITE_PASSWORD` | — | пусто | пригласительный пароль (пусто = без пароля) |
 | `SS_INVITE_PASSWORD_FILE` | `--password-file=PATH` | — | файл с паролем (первая строка; приоритет над `SS_INVITE_PASSWORD`) |
+| `SS_ADMIN_PASSWORD` | — | пусто | пароль входа администратора (пусто = админ-вход отключён, `ADMIN_DISABLED`) |
+| `SS_ADMIN_PASSWORD_FILE` | `--admin-password-file=PATH` | — | файл с паролем администратора (первая строка; приоритет над `SS_ADMIN_PASSWORD`) |
 | `SS_GRACE_SECONDS` | `--grace=N` | `120` | таймаут переподключения игрока в идущей партии |
 | `SS_SEED` | `--seed=N` | случайный | зерно RNG (для воспроизводимости) |
 | `SS_VERBOSE` | `--verbose` | `0` | подробные логи |
@@ -187,6 +189,18 @@ sudo systemctl restart samurai-sword
 прочитать его для сообщения друзьям можно, например:
 `sudo cat /etc/samurai-sword/invite_password` — не публикуйте его в открытых
 чатах и не коммитьте.
+
+Пароль администратора (личный, для владельца сервера): задайте
+`SS_ADMIN_PASSWORD=...` в `server.env` (или укажите `SS_ADMIN_PASSWORD_FILE` на
+отдельный файл, например `/etc/samurai-sword/admin_password` с правами
+root:samurai 0640) и перезапустите сервис. В лог попадает только
+`admin_password=set|not_set`; сам пароль и поле `JOIN_REQUEST.payload.admin_password`
+не логируются. Пустой `SS_ADMIN_PASSWORD` отключает админ-вход. В клиенте вход
+выполняется неприметной кнопкой «Войти как админ» внизу экрана подключения:
+администратор получает владение лобби, может исключать игроков (в т. ч. во время
+партии) и запускать тестовую партию с 1–7 игроками без готовности. Подробности
+протокола — `docs/network-protocol.md` §3.1/§8, правила тестовых партий —
+`docs/game-rules.md` §11.1.
 
 ## 7. Обновление, откат, хранение релизов
 
@@ -329,7 +343,7 @@ Docker не нужен для работы сервера и не являетс
 
    ```bash
    cp deployment/docker/.env.example deployment/docker/.env
-   # отредактировать: SS_INVITE_PASSWORD, при необходимости SS_HOST_PORT, SS_IMAGE_TAG
+   # отредактировать: SS_INVITE_PASSWORD, SS_ADMIN_PASSWORD, при необходимости SS_HOST_PORT, SS_IMAGE_TAG
    ```
 
 3. Запустить (из корня репозитория):
@@ -348,6 +362,7 @@ Docker не нужен для работы сервера и не являетс
      --read-only --tmpfs /tmp:rw,noexec,nosuid,size=32m --cap-drop ALL \
      --security-opt no-new-privileges:true --pids-limit 64 --memory 512m --cpus 1 \
      -p 24500:24500/udp -e SS_PORT=24500 -e SS_INVITE_PASSWORD='...' \
+     -e SS_ADMIN_PASSWORD='...' \
      samurai-sword-server:latest
    ```
 
@@ -364,8 +379,8 @@ Docker не нужен для работы сервера и не являетс
    ```
 
    Ожидаемые строки: `Godot Engine v4.8...`, `[server] Samurai Sword Online —
-   сервер запущен`, `[server] Конфигурация: port=24500, invite_password=set, ...`.
-   Пароль в лог не пишется (только `set`/`not_set`).
+   сервер запущен`, `[server] Конфигурация: port=24500, invite_password=set, admin_password=set|not_set, ...`.
+   Пароли в лог не пишутся (только `set`/`not_set`).
 
 ### 12.2. Переменные `.env`
 
@@ -374,6 +389,7 @@ Docker не нужен для работы сервера и не являетс
 | `SS_HOST_PORT` | `24500` | UDP-порт на хосте, пробрасывается на `24500/udp` контейнера |
 | `SS_IMAGE_TAG` | `latest` | тег локального образа `samurai-sword-server` (удобно для обновления/отката) |
 | `SS_INVITE_PASSWORD` | пусто | пригласительный пароль (пусто = вход без пароля) |
+| `SS_ADMIN_PASSWORD` | пусто | пароль входа администратора (пусто = админ-вход отключён) |
 | `SS_GRACE_SECONDS` | `120` | тайм-аут переподключения игрока в идущей партии |
 | `SS_SEED` | пусто (случайный) | зерно RNG партии |
 | `SS_VERBOSE` | `0` | подробные логи (`1` — вкл.) |
@@ -417,8 +433,10 @@ docker compose -f deployment/docker/docker-compose.yml up -d --force-recreate
   `pids_limit: 64`, `mem_limit`/`memswap_limit` 512 МБ, `cpus: 1.0`,
   `init: true`, `stop_grace_period: 15s`, ротация json-file логов (10 МБ × 3).
 - **Порт:** только один UDP-порт; административных/HTTP-портов нет.
-- **Шифрования нет:** ENet/UDP не шифрует трафик; пригласительный пароль —
-  проверка доступа. Для недоверенных сетей — VPN.
+- **Шифрования нет:** ENet/UDP не шифрует трафик; пригласительный пароль и пароль
+  администратора передаются в `JOIN_REQUEST` в открытом виде и являются проверкой
+  доступа. Для недоверенных сетей — VPN. Пароль администратора храните только в
+  `server.env`/файле (не в Git и не в логах).
 - **Лог:** `stdbuf -oL -eL` включён в entrypoint намеренно — без него glibc
   буферизует stdout в pipe, и `docker logs` остаётся пустым до остановки
   контейнера. Пароли, руки, колода, resume-токены в лог не пишутся.

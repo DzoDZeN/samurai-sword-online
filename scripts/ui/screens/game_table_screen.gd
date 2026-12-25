@@ -55,6 +55,7 @@ var _top_deck: Label = null
 var _top_discard: Label = null
 var _top_conn_dot: ColorRect = null
 var _top_conn_label: Label = null
+var _admin_btn: Button = null
 var _opponents_box: HBoxContainer = null
 var _own_seat: PlayerSeat = null
 var _own_title: Label = null
@@ -515,6 +516,14 @@ func _build_top_bar() -> void:
 	_top_conn_label = UiKit.label("В сети", 13, UiTheme.GREEN, true)
 	_top_conn_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(_top_conn_label)
+
+	# Admin-only control: kick a player (aborts the running match).
+	_admin_btn = UiKit.button("Админ", "SmallButton", 74.0, 30.0)
+	_admin_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_admin_btn.tooltip_text = "Исключить игрока (прервёт текущую партию)"
+	_admin_btn.visible = false
+	_admin_btn.pressed.connect(_on_admin_pressed)
+	row.add_child(_admin_btn)
 
 	var sound_btn := UiKit.button("Звук", "SmallButton", 68.0, 30.0)
 	sound_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1216,6 +1225,9 @@ func _refresh_top() -> void:
 	_top_conn_label.text = "В сети" if online else "Нет связи"
 	_top_conn_label.add_theme_color_override("font_color", UiTheme.GREEN if online else UiTheme.RED_BRIGHT)
 
+	if _admin_btn != null and client != null:
+		_admin_btn.visible = bool(client.is_admin)
+
 
 func _refresh_opponents() -> void:
 	UiKit.clear_children(_opponents_box)
@@ -1802,6 +1814,56 @@ func _on_reference_pressed() -> void:
 func _play_reference_sound() -> void:
 	if ui != null and ui.has_method("play_ui_sound"):
 		ui.call("play_ui_sound", "card_play")
+
+
+func _on_admin_pressed() -> void:
+	if ui == null or client == null:
+		return
+	var options: Array = []
+	for raw in _players:
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var p: Dictionary = raw
+		var pid := UiTexts.i(p.get("player_id", -1), -1)
+		if pid <= 0 or pid == _my_id:
+			continue
+		var pname := UiTexts.s(p.get("name", "Игрок %d" % pid))
+		var alive_hint := "Место №%d" % (UiTexts.i(p.get("seat", 0)) + 1)
+		options.append({"text": pname, "hint": alive_hint, "value": pid})
+	if options.is_empty():
+		ui.toast("В партии нет других игроков.", "info")
+		return
+	ui.modal_choice(
+		"Исключить игрока",
+		"Исключение прервёт текущую партию и вернёт всех в лобби.",
+		options,
+		Callable(self, "_on_admin_target_chosen")
+	)
+
+
+func _on_admin_target_chosen(value: Variant) -> void:
+	if value == null or ui == null:
+		return
+	var target_id := UiTexts.i(value, -1)
+	if target_id <= 0:
+		return
+	var target_name := "Игрок %d" % target_id
+	for raw in _players:
+		if typeof(raw) == TYPE_DICTIONARY and UiTexts.i((raw as Dictionary).get("player_id", -1), -1) == target_id:
+			target_name = UiTexts.s((raw as Dictionary).get("name", target_name))
+			break
+	ui.modal_confirm(
+		"Исключить %s?" % target_name,
+		"Текущая партия будет отменена. Игрок будет исключён из комнаты и отключён от сервера.",
+		"Исключить",
+		_do_admin_kick.bind(target_id),
+		"Отмена"
+	)
+
+
+func _do_admin_kick(player_id: int) -> void:
+	if client != null:
+		client.request_kick_player(player_id)
 
 
 func _on_sound_pressed() -> void:

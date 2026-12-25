@@ -31,6 +31,8 @@ var _name_hint: Label = null
 var _status_row: HBoxContainer = null
 var _status_dot: ColorRect = null
 var _status_label: Label = null
+var _admin_btn: Button = null
+var _admin_pass_edit: LineEdit = null
 var _dot_tween: Tween = null
 var _busy := false
 var _pending_focus := ""
@@ -212,6 +214,28 @@ func _build() -> void:
 	btn_row.add_child(_connect_btn)
 	root.add_child(btn_row)
 
+	# Unobtrusive admin login entry at the very bottom of the screen.
+	_admin_btn = Button.new()
+	_admin_btn.text = "Войти как админ"
+	_admin_btn.flat = true
+	_admin_btn.focus_mode = Control.FOCUS_NONE
+	_admin_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_admin_btn.add_theme_font_size_override("font_size", 12)
+	_admin_btn.add_theme_color_override("font_color", Color(UiTheme.MUTED.r, UiTheme.MUTED.g, UiTheme.MUTED.b, 0.55))
+	_admin_btn.add_theme_color_override("font_hover_color", Color(UiTheme.GOLD_LIGHT.r, UiTheme.GOLD_LIGHT.g, UiTheme.GOLD_LIGHT.b, 0.9))
+	_admin_btn.add_theme_color_override("font_pressed_color", UiTheme.GOLD_LIGHT)
+	_admin_btn.add_theme_color_override("font_focus_color", Color(UiTheme.MUTED.r, UiTheme.MUTED.g, UiTheme.MUTED.b, 0.55))
+	_admin_btn.anchor_left = 0.5
+	_admin_btn.anchor_right = 0.5
+	_admin_btn.anchor_top = 1.0
+	_admin_btn.anchor_bottom = 1.0
+	_admin_btn.offset_left = -80.0
+	_admin_btn.offset_right = 80.0
+	_admin_btn.offset_top = -32.0
+	_admin_btn.offset_bottom = -8.0
+	_admin_btn.pressed.connect(_on_admin_login_pressed)
+	add_child(_admin_btn)
+
 	_dot_tween = _status_dot.create_tween().set_loops()
 	_dot_tween.tween_property(_status_dot, "modulate:a", 0.25, 0.5).set_trans(Tween.TRANS_SINE)
 	_dot_tween.tween_property(_status_dot, "modulate:a", 1.0, 0.5).set_trans(Tween.TRANS_SINE)
@@ -306,6 +330,13 @@ func _on_text_submitted(_text: String) -> void:
 func _on_connect_pressed() -> void:
 	if _busy:
 		return
+	var form := _validated_form()
+	if form.is_empty():
+		return
+	_start_connect(form, "", false)
+
+
+func _validated_form() -> Dictionary:
 	var result := _validate_form()
 	if UiTexts.s(result.get("field", "")) != "":
 		_show_banner("Проверьте данные", UiTexts.s(result.get("hint", "")), UiTheme.ORANGE)
@@ -316,21 +347,89 @@ func _on_connect_pressed() -> void:
 				_port_edit.grab_focus()
 			"name":
 				_name_edit.grab_focus()
-		return
-	var address := UiTexts.s(result.get("address", ""))
-	var port := UiTexts.i(result.get("port", DEFAULT_PORT), DEFAULT_PORT)
-	var player_name := UiTexts.s(result.get("name", ""))
+		return {}
+	var form := {
+		"address": UiTexts.s(result.get("address", "")),
+		"port": UiTexts.i(result.get("port", DEFAULT_PORT), DEFAULT_PORT),
+		"player_name": UiTexts.s(result.get("name", "")),
+	}
+	return form
+
+
+func _start_connect(form: Dictionary, admin_password: String, is_admin_login: bool) -> void:
+	var address := UiTexts.s(form.get("address", ""))
+	var port := UiTexts.i(form.get("port", DEFAULT_PORT), DEFAULT_PORT)
+	var player_name := UiTexts.s(form.get("player_name", ""))
 	var password := _password_edit.text
-	# Persist only non-secret connection fields; the password is never saved.
+	# Persist only non-secret connection fields; passwords are never saved.
 	Settings.set_value("last_address", address)
 	Settings.set_value("last_port", port)
 	Settings.set_value("player_name", player_name)
 	_hide_banner()
-	# Clear the password field right after handing it to the client.
+	# Clear password fields right after handing them to the client.
 	_password_edit.text = ""
+	_admin_pass_edit = null
 	_set_busy(true, "Подключение к серверу…")
 	if client != null:
-		client.connect_to_server(address, port, player_name, password, true)
+		if is_admin_login:
+			client.connect_to_server(address, port, player_name, password, true, admin_password)
+		else:
+			client.connect_to_server(address, port, player_name, password, true)
+
+
+func _on_admin_login_pressed() -> void:
+	if _busy or ui == null or client == null:
+		return
+	var content := UiKit.vbox(10)
+	content.add_child(UiKit.wrap_label(
+		"Введите пароль администратора. Администратор становится владельцем лобби, может исключать игроков и запускать тестовые партии с 1–7 игроками.",
+		14, UiTheme.CREAM
+	))
+	_admin_pass_edit = LineEdit.new()
+	_admin_pass_edit.secret = true
+	_admin_pass_edit.placeholder_text = "Пароль администратора"
+	_admin_pass_edit.max_length = 128
+	_admin_pass_edit.text_submitted.connect(_on_admin_password_submitted)
+	content.add_child(_admin_pass_edit)
+	ui.modal_custom("Вход администратора", content, [
+		{"text": "Отмена", "variation": "", "value": "cancel", "role": "cancel"},
+		{"text": "Войти", "variation": "PrimaryButton", "value": "login", "default": true},
+	], Callable(self, "_on_admin_modal_result"), 460.0)
+	if _admin_pass_edit != null:
+		_admin_pass_edit.call_deferred("grab_focus")
+
+
+func _on_admin_modal_result(value: Variant) -> void:
+	if str(value) != "login":
+		_admin_pass_edit = null
+		return
+	var admin_password := ""
+	if _admin_pass_edit != null and is_instance_valid(_admin_pass_edit):
+		admin_password = _admin_pass_edit.text
+	_admin_pass_edit = null
+	_submit_admin_password(admin_password)
+
+
+func _on_admin_password_submitted(_text: String) -> void:
+	var admin_password := ""
+	if _admin_pass_edit != null and is_instance_valid(_admin_pass_edit):
+		admin_password = _admin_pass_edit.text
+	_admin_pass_edit = null
+	if ui != null:
+		ui.close_modal()
+	_submit_admin_password(admin_password)
+
+
+func _submit_admin_password(admin_password: String) -> void:
+	if _busy or client == null:
+		return
+	if admin_password == "":
+		_show_banner("Пароль администратора не введён", "Нажмите «Войти как админ» внизу экрана и введите пароль.", UiTheme.ORANGE)
+		return
+	var form := _validated_form()
+	if form.is_empty():
+		return
+	_start_connect(form, admin_password, true)
 
 
 func _on_back_pressed() -> void:
@@ -353,6 +452,8 @@ func _set_busy(busy: bool, status_text: String) -> void:
 			field.focus_mode = Control.FOCUS_NONE if busy else Control.FOCUS_ALL
 	if _show_password_check != null:
 		_show_password_check.disabled = busy
+	if _admin_btn != null:
+		_admin_btn.disabled = busy
 	if _status_row != null:
 		_status_row.visible = busy
 		_status_label.text = status_text

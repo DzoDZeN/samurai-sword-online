@@ -40,6 +40,7 @@ var session_state: String = SESSION_NONE
 var last_join_params: Dictionary = {}
 var session_id: String = "mock-session"
 var resume_token: String = ""
+var is_admin: bool = false
 
 # --- Internal mock state ---
 var _players: Dictionary = {}
@@ -53,6 +54,7 @@ var _lobby_ready: Dictionary = {}
 var _lobby_connected: Dictionary = {}
 var _lobby_ids: Array = []
 var _opponent_tick_scheduled: bool = false
+var _pending_admin: bool = false
 
 
 # =============================================================================
@@ -67,6 +69,13 @@ func prepare(screen: String, pending_type: String = "", state_name: String = "")
 	var scr := screen.strip_edges().to_lower()
 	var ptype := pending_type.strip_edges().to_lower()
 	var st := state_name.strip_edges().to_lower()
+	# "admin" / "admin_<state>" enables the admin preview mode (e.g. admin_ready).
+	var admin_preview := st == "admin" or st.begins_with("admin_")
+	if admin_preview:
+		st = st.substr(6)
+		if st.begins_with("_"):
+			st = st.substr(1)
+		is_admin = true
 	if scr == "pending":
 		scr = "table"
 		if ptype == "":
@@ -120,6 +129,8 @@ func _reset_all() -> void:
 	player_id = LOCAL_ID
 	in_game = false
 	session_state = SESSION_NONE
+	is_admin = false
+	_pending_admin = false
 	replica.clear()
 	last_join_params = {}
 
@@ -135,8 +146,15 @@ func emit_demo_error() -> void:
 # Commands (UI -> mock server)
 # =============================================================================
 
-func connect_to_server(address: String, port: int, player_name: String, password: String, _resume: bool = true) -> void:
-	last_join_params = {"address": address, "port": port, "player_name": player_name, "password": password}
+func connect_to_server(address: String, port: int, player_name: String, password: String, _resume: bool = true, admin_password: String = "") -> void:
+	last_join_params = {
+		"address": address,
+		"port": port,
+		"player_name": player_name,
+		"password": password,
+		"admin_password": admin_password,
+	}
+	_pending_admin = admin_password != ""
 	call_deferred("_defer_conn", "connecting", "")
 	_schedule(0.45, _mock_join_accept)
 
@@ -196,6 +214,39 @@ func request_kick_all() -> void:
 	_lobby_connected = {LOCAL_ID: true}
 	_revision += 1
 	lobby = _lobby_view("lobby")
+	call_deferred("_defer_lobby", lobby)
+
+
+func request_kick_player(player_id: int) -> void:
+	if not is_admin:
+		_reject("NOT_ADMIN", "Это действие может выполнить только администратор.")
+		return
+	if player_id <= 0 or player_id == LOCAL_ID or not _lobby_ids.has(player_id):
+		_reject("INVALID_TARGET", "Игрок не найден.")
+		return
+	var was_in_game: bool = session_state == SESSION_IN_GAME
+	_lobby_ids.erase(player_id)
+	_lobby_ready.erase(player_id)
+	_lobby_connected.erase(player_id)
+	_revision += 1
+	if was_in_game:
+		# Kick during a match aborts it and returns everyone to the lobby.
+		session_state = SESSION_LOBBY
+		in_game = false
+		_table = {}
+		_players = {}
+		_seat_order = []
+		_events = []
+		result = {}
+		replica.clear()
+		_lobby_ready = {}
+		for raw_id in _lobby_ids:
+			_lobby_ready[int(raw_id)] = false
+		lobby = _lobby_view("lobby")
+		call_deferred("_defer_game_aborted", "player_kicked", "Игрок исключён администратором. Партия отменена.")
+		call_deferred("_defer_lobby", lobby)
+		return
+	lobby = _lobby_view("finished" if session_state == SESSION_FINISHED else "lobby")
 	call_deferred("_defer_lobby", lobby)
 
 
@@ -507,6 +558,7 @@ func respond(decision: String, card_uid: int = -1) -> void:
 func _mock_join_accept() -> void:
 	session_state = SESSION_LOBBY
 	in_game = false
+	is_admin = _pending_admin
 	_build_lobby_state("")
 	lobby = _lobby_view("lobby")
 	call_deferred("_defer_join_ok")
@@ -607,6 +659,10 @@ func _defer_disconnected(reason: String, message: String) -> void:
 	disconnected.emit(reason, message)
 
 
+func _defer_game_aborted(reason: String, message: String) -> void:
+	game_aborted.emit(reason, message)
+
+
 func _defer_rejected(request_id: int, code: String, message: String) -> void:
 	action_rejected.emit(request_id, code, message)
 
@@ -629,6 +685,8 @@ func _reset_session_only() -> void:
 	_events = []
 	in_game = false
 	session_state = SESSION_NONE
+	is_admin = false
+	_pending_admin = false
 	replica.clear()
 
 
@@ -839,9 +897,16 @@ func _lobby_view(state_override: String = "") -> Dictionary:
 		"player_id": LOCAL_ID,
 		"seat": 0,
 		"is_owner": _is_owner(),
+		"is_admin": is_admin,
 		"ready": bool(_lobby_ready.get(LOCAL_ID, false)),
 	}
-	var can_start := state == SESSION_LOBBY and bool(you["ready"]) and all_ready and players_out.size() >= 3 and players_out.size() <= 7
+	var n := players_out.size()
+	var can_start := false
+	if state == SESSION_LOBBY and _is_owner():
+		if is_admin:
+			can_start = n >= 1 and n <= 7
+		else:
+			can_start = bool(you["ready"]) and all_ready and n >= 3 and n <= 7
 	return {
 		"state": state,
 		"session_id": session_id,

@@ -112,6 +112,8 @@ const FALLBACK_CHARACTERS := {
 const JOIN_ERROR_HINTS := {
 	"PASSWORD_REQUIRED": "Введите пароль.",
 	"PASSWORD_INCORRECT": "Неверный пароль (важен регистр).",
+	"ADMIN_PASSWORD_INCORRECT": "Неверный пароль администратора (важен регистр).",
+	"ADMIN_DISABLED": "Вход администратора отключён на сервере (пароль не задан).",
 	"GAME_IN_PROGRESS": "Идёт партия — переподключение вернёт ваше место.",
 	"NAME_TAKEN": "Имя занято.",
 	"SERVER_FULL": "Сервер заполнен.",

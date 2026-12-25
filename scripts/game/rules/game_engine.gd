@@ -37,12 +37,17 @@ var _auto_loop_active := false
 
 ## Creates a new game.
 ## players: Array of {"player_id": int, "name": String} in seat order (seat = index), 3..7 entries.
-static func start_game(players: Array, rng: RandomNumberGenerator) -> Dictionary:
+## allow_fewer_players relaxes the lower bound to 1 (admin test matches, docs/game-rules.md §2.1).
+static func start_game(players: Array, rng: RandomNumberGenerator, allow_fewer_players: bool = false) -> Dictionary:
 	if rng == null:
 		return {"state": null, "events": [], "ok": false, "code": NetworkProtocol.ERR_INVALID_PAYLOAD, "message": "Не передан генератор случайных чисел."}
 	var n: int = players.size()
-	if n < NetworkProtocol.MIN_PLAYERS or n > NetworkProtocol.MAX_PLAYERS:
-		return {"state": null, "events": [], "ok": false, "code": NetworkProtocol.ERR_INVALID_PAYLOAD, "message": "Нужно от 3 до 7 игроков."}
+	var min_players: int = 1 if allow_fewer_players else NetworkProtocol.MIN_PLAYERS
+	if n < min_players or n > NetworkProtocol.MAX_PLAYERS:
+		var count_msg := "Нужно от 3 до 7 игроков."
+		if allow_fewer_players:
+			count_msg = "Для тестовой партии нужно от 1 до 7 игроков."
+		return {"state": null, "events": [], "ok": false, "code": NetworkProtocol.ERR_INVALID_PAYLOAD, "message": count_msg}
 	var seen_ids: Dictionary = {}
 	for i in n:
 		var entry: Variant = players[i]
@@ -564,8 +569,9 @@ func deal_wounds(target_id: int, source_id: int, source_type: String, amount: in
 		info["game_finished"] = true
 		return info
 
-	# 2) Victory of the Swordmaster: only one player left with Resilience > 0 (not in 3-player games).
-	if state.player_count >= 4:
+	# 2) Victory of the Swordmaster: only one player left with Resilience > 0
+	# (not in 3-player games; 2-player admin test matches count as a duel).
+	if state.player_count == 2 or state.player_count >= 4:
 		var alive: Array = GameRules.survivors(state)
 		if alive.size() <= 1:
 			if target.team == source.team:
