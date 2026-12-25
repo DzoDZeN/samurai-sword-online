@@ -101,9 +101,9 @@ static func format(ev: Variant, names: Dictionary) -> Dictionary:
 			var victim := _name(names, UiTexts.i(e.get("target_id", -1), -1))
 			if UiTexts.b(e.get("parried", false)):
 				return _line("Атака %s на %s парирована." % [attacker, victim], UiTheme.CREAM_DIM)
-			var text := "Атака %s на %s: ранение %d, потеря стойкости %d" % [attacker, victim, UiTexts.i(e.get("wounds", 0)), UiTexts.i(e.get("rp_lost", 0))]
+			var text := "Атака %s → %s: ранение %d, стойкость −%d" % [attacker, victim, UiTexts.i(e.get("wounds", 0)), UiTexts.i(e.get("rp_lost", 0))]
 			if UiTexts.b(e.get("defeated", false)):
-				text += ", игрок побеждён!"
+				text += ", побеждён!"
 			return _line(text + ".", UiTheme.RED_BRIGHT)
 		"wounds_dealt":
 			var source := UiTexts.s(e.get("source_type", ""))
@@ -111,7 +111,7 @@ static func format(ev: Variant, names: Dictionary) -> Dictionary:
 				# Weapon wounds are already described by attack_resolved.
 				return {"text": "", "color": UiTheme.RED_BRIGHT}
 			var source_name := "Боевой клич" if source == "battle_cry" else "Дзюдзюцу"
-			return _line("%s получает ранение (%s): стойкость %d." % [_name(names, UiTexts.i(e.get("target_id", -1), -1)), source_name, UiTexts.i(e.get("rp_left", 0))], UiTheme.RED_BRIGHT)
+			return _line("%s: ранение (%s), стойкость %d." % [_name(names, UiTexts.i(e.get("target_id", -1), -1)), source_name, UiTexts.i(e.get("rp_left", 0))], UiTheme.RED_BRIGHT)
 		"player_defeated":
 			return _line("%s побеждён! %s получает 1 честь." % [_name(names, UiTexts.i(e.get("player_id", -1), -1)), _name(names, UiTexts.i(e.get("by_player_id", -1), -1))], UiTheme.RED_BRIGHT)
 		"honor_transferred":
@@ -121,7 +121,7 @@ static func format(ev: Variant, names: Dictionary) -> Dictionary:
 			var why := "конец колоды" if reason_h == "deck_reshuffle" else "Бусидо"
 			return _line("%s теряет %d %s (%s), осталось %d." % [_name(names, UiTexts.i(e.get("player_id", -1), -1)), UiTexts.i(e.get("amount", 1)), plural(UiTexts.i(e.get("amount", 1)), "очко чести", "очка чести", "очков чести"), why, UiTexts.i(e.get("honor_left", 0))], UiTheme.ORANGE)
 		"resilience_discarded":
-			return _line("%s сбрасывает стойкость (%d), осталось %d." % [_name(names, UiTexts.i(e.get("player_id", -1), -1)), UiTexts.i(e.get("amount", 1)), UiTexts.i(e.get("resilience_left", 0))], UiTheme.ORANGE)
+			return _line("%s: стойкость −%d, осталось %d." % [_name(names, UiTexts.i(e.get("player_id", -1), -1)), UiTexts.i(e.get("amount", 1)), UiTexts.i(e.get("resilience_left", 0))], UiTheme.ORANGE)
 		"diversion":
 			return _line("%s берёт карту из руки %s." % [_name(names, UiTexts.i(e.get("player_id", -1), -1)), _name(names, UiTexts.i(e.get("target_id", -1), -1))], UiTheme.BLUE)
 		"bushido_flipped":
@@ -133,11 +133,11 @@ static func format(ev: Variant, names: Dictionary) -> Dictionary:
 		"deck_reshuffled":
 			return _line("Колода перемешана (карт: %d)." % UiTexts.i(e.get("deck_count", 0)), UiTheme.ORANGE)
 		"turn_auto_passed":
-			return _line("%s: нет доступных действий — ход передан дальше." % _name(names, UiTexts.i(e.get("player_id", -1), -1)), UiTheme.MUTED)
+			return _line("%s: нет действий — ход передан дальше." % _name(names, UiTexts.i(e.get("player_id", -1), -1)), UiTheme.MUTED)
 		"turn_ended":
 			return {"text": "", "color": UiTheme.MUTED}
 		"game_finished":
-			return _line("Партия завершена: %s. Победитель — %s." % [UiTexts.reason_name(UiTexts.s(e.get("reason", ""))), UiTexts.team_name(UiTexts.s(e.get("winner_team", "")))], UiTheme.GOLD_LIGHT)
+			return _line("Итог: %s. Победитель — %s." % [UiTexts.reason_name(UiTexts.s(e.get("reason", ""))), UiTexts.team_name(UiTexts.s(e.get("winner_team", "")))], UiTheme.GOLD_LIGHT)
 	return {"text": "", "color": UiTheme.CREAM_DIM}
 
 

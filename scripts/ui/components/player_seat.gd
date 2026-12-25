@@ -57,15 +57,15 @@ func setup(player: Dictionary, opts: Dictionary = {}) -> void:
 	if _selectable:
 		tooltip_text = "Нажмите, чтобы выбрать целью"
 	elif _dimmed:
-		tooltip_text = "Сейчас нельзя выбрать целью"
+		tooltip_text = "Недоступная цель"
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _selectable else Control.CURSOR_ARROW
 	_is_active = UiTexts.b(player.get("is_active", false))
 	_rebuild(player, opts)
 	if tooltip_text == "":
 		if _is_defeated:
-			tooltip_text = "Обескровлен: стойкость 0 — игрок побеждён и беззащитен до начала своего следующего хода."
+			tooltip_text = "Обескровлен: побеждён и беззащитен до своего следующего хода."
 		elif _is_active:
-			tooltip_text = "Сейчас ходит этот игрок."
+			tooltip_text = "Сейчас ходит."
 	_apply_style()
 	set_process(_is_active)
 	if _selectable:
@@ -180,7 +180,7 @@ func _rebuild(player: Dictionary, opts: Dictionary) -> void:
 		var bleed_chip := UiKit.chip("Обескровлен", UiTheme.RED_BRIGHT, 9, true)
 		bleed_chip.name = "BleedChip"
 		bleed_chip.mouse_filter = Control.MOUSE_FILTER_PASS
-		bleed_chip.tooltip_text = "Стойкость 0: игрок побеждён и беззащитен до начала своего следующего хода."
+		bleed_chip.tooltip_text = "Стойкость 0: побеждён и беззащитен до своего следующего хода."
 		row4.add_child(bleed_chip)
 	elif is_harmless:
 		row4.add_child(UiKit.chip("Беззащитен", UiTheme.BLUE, 9))

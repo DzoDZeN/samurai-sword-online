@@ -290,7 +290,7 @@ func _build_players_panel(players: Array, names: Dictionary) -> PanelContainer:
 	panel.add_child(box)
 
 	var head := UiKit.hbox(8)
-	head.add_child(UiKit.label("Начисление очков чести", 15, UiTheme.GOLD_LIGHT, true))
+	head.add_child(UiKit.label("Очки чести", 15, UiTheme.GOLD_LIGHT, true))
 	box.add_child(head)
 	box.add_child(UiKit.divider(Color(0.85, 0.66, 0.29, 0.24), 1))
 
@@ -419,7 +419,7 @@ func _build_player_row(pl: Dictionary, names: Dictionary) -> PanelContainer:
 	var daimyo := UiTexts.i(pl.get("daimyo_bonus", 0))
 	var daimyo_lbl := UiKit.label(("+%d" % daimyo) if daimyo > 0 else "—", 13, UiTheme.GOLD_LIGHT if daimyo > 0 else UiTheme.MUTED, daimyo > 0, HORIZONTAL_ALIGNMENT_RIGHT)
 	daimyo_lbl.custom_minimum_size.x = 54.0
-	daimyo_lbl.tooltip_text = "Карты «Даймё» в руке на конец партии: %d" % daimyo
+	daimyo_lbl.tooltip_text = "«Даймё» в руке на конец партии: %d" % daimyo
 	row.add_child(daimyo_lbl)
 
 	# Total.
@@ -495,16 +495,16 @@ func _build_you_panel(players: Array, names: Dictionary) -> PanelContainer:
 func _role_summary(role: String, team: String, me: Dictionary) -> String:
 	match role:
 		"shogun":
-			return "Команда «Сёгун и Самураи» побеждает, когда повержены все Ниндзя и Ронины. Честь удваивается."
+			return "Сёгун и Самураи побеждают, когда повержены все Ниндзя и Ронины. Честь ×2."
 		"samurai":
-			return "Команда «Сёгун и Самураи» побеждает, когда повержены все Ниндзя и Ронины. Честь удваивается."
+			return "Сёгун и Самураи побеждают, когда повержены все Ниндзя и Ронины. Честь ×2."
 		"ninja":
-			return "Ниндзя побеждают, когда повержены Сёгун и все Самураи. Честь умножается на число звёзд."
+			return "Ниндзя побеждают, когда повержены Сёгун и все Самураи. Честь × число звёзд."
 		"ronin":
-			return "Ронин побеждает, если остался единственным выжившим или набрал больше всех чести."
+			return "Ронин побеждает, если остался последним или набрал больше всех чести."
 	if team == "hidden" or team == "":
 		return "Итоги подсчитаны сервером."
-	return "Итог команды — сумма очков её участников."
+	return "Итог команды — сумма очков участников."
 
 
 func _build_deadly_panel(players: Array, names: Dictionary) -> PanelContainer:
@@ -524,7 +524,7 @@ func _build_deadly_panel(players: Array, names: Dictionary) -> PanelContainer:
 	var dead_team := UiTexts.s(deadly.get("team", ""))
 	var defeated_name := UiTexts.s(names.get(defeated_id, "Игрок"), "Игрок")
 	var by_name := UiTexts.s(names.get(by_id, "Игрок"), "Игрок")
-	var text := "%s победил союзника — %s. Команда «%s» оштрафована на %d %s." % [
+	var text := "%s победил союзника — %s. Штраф команде «%s»: −%d %s." % [
 		by_name, defeated_name, UiTexts.team_name(dead_team), DEADLY_STRIKE_PENALTY,
 		EventFormatter.plural(DEADLY_STRIKE_PENALTY, "очко", "очка", "очков")
 	]

@@ -257,7 +257,7 @@ func _apply_lobby() -> void:
 	_you_name.text = you_name
 	_you_seat.text = "Место №%d за столом" % (UiTexts.i(you.get("seat", 0)) + 1)
 	if state == "finished":
-		_you_status.text = "Партия окончена — ожидание реванша"
+		_you_status.text = "Ожидание реванша"
 		_you_status.add_theme_color_override("font_color", UiTheme.ORANGE)
 	elif you_ready:
 		_you_status.text = "✓ Вы готовы"
@@ -318,7 +318,7 @@ func _apply_lobby() -> void:
 		if you_owner:
 			_rematch_hint.text = "Реванш начнётся, когда все будут готовы."
 		else:
-			_rematch_hint.text = "Реванш запрашивает владелец лобби (%s)." % owner_name
+			_rematch_hint.text = "Реванш запрашивает владелец лобби — %s." % owner_name
 	else:
 		_rematch_hint.visible = false
 
@@ -336,10 +336,10 @@ func _apply_lobby() -> void:
 
 	if state == "finished":
 		_waiting_banner.visible = true
-		_waiting_label.text = "Ожидание реванша. Запросить его может владелец лобби (%s)." % owner_name
+		_waiting_label.text = "Ожидание реванша — запрос от владельца лобби (%s)." % owner_name
 	elif state == "in_game":
 		_waiting_banner.visible = true
-		_waiting_label.text = "Идёт партия. Лобби будет доступно после её окончания."
+		_waiting_label.text = "Идёт партия — лобби откроется после её окончания."
 	elif can_start and you_owner:
 		_waiting_banner.visible = true
 		_waiting_label.text = "Всё готово — нажмите «Начать игру»."

@@ -103,7 +103,7 @@ static func describe(pending: Dictionary, names: Dictionary) -> Dictionary:
 			var flipped_def := UiTexts.s(UiTexts.d(pub.get("flipped", {})).get("def", ""))
 			return {
 				"title": "Бусидо!",
-				"text": "Верхняя карта колоды: «%s» — Оружие." % UiTexts.card_name_ru(flipped_def),
+				"text": "Верх колоды: «%s» — Оружие." % UiTexts.card_name_ru(flipped_def),
 				"alert": false,
 			}
 		"ieyasu_draw":
@@ -142,7 +142,7 @@ func setup(
 		elif choosing_decision == "weapon_parry":
 			pick_text = "Нажмите на карту Оружия."
 		elif choosing_decision == "discard_weapon":
-			pick_text = "Нажмите на карту Оружия, чтобы сбросить её."
+			pick_text = "Нажмите на Оружие для сброса."
 		_box.add_child(UiKit.wrap_label(pick_text, 13, UiTheme.CREAM))
 		var back_row := UiKit.hbox(8)
 		var back_btn := UiKit.button("← Назад", "PromptButton", 0.0, 34.0)
@@ -162,7 +162,7 @@ func setup(
 	_box.add_child(UiKit.divider(Color(0.85, 0.66, 0.29, 0.28), 1))
 
 	if options.is_empty():
-		_box.add_child(UiKit.wrap_label("Нет доступных вариантов — ход продолжится автоматически.", 12, UiTheme.MUTED))
+		_box.add_child(UiKit.wrap_label("Нет вариантов — ход продолжится сам.", 12, UiTheme.MUTED))
 		return
 
 	for raw_decision in options:

@@ -63,9 +63,9 @@ func on_connection_state(state: String, message: String) -> void:
 		"connecting":
 			_set_busy(true, "Подключение к серверу…")
 		"joining":
-			_set_busy(true, "Проверка имени и вход в лобби…")
+			_set_busy(true, "Вход в лобби…")
 		"joined":
-			_set_busy(true, "Вход выполнен, загрузка лобби…")
+			_set_busy(true, "Загрузка лобби…")
 		"disconnected":
 			_set_busy(false, "")
 			if message != "":
@@ -254,11 +254,11 @@ func _clean_name() -> String:
 ## Returns "" when valid, otherwise a Russian validation message.
 func _name_error(cleaned: String) -> String:
 	if cleaned.length() < NAME_MIN or cleaned.length() > NAME_MAX:
-		return "Имя игрока: нужно от 2 до 20 символов."
+		return "Имя: от 2 до 20 символов."
 	for idx in cleaned.length():
 		var code := cleaned.unicode_at(idx)
 		if code < 32 or code == 127:
-			return "Имя игрока содержит недопустимые символы."
+			return "Имя содержит недопустимые символы."
 	return ""
 
 
@@ -277,11 +277,11 @@ func _validate_form() -> Dictionary:
 	if address == "":
 		return {"field": "address", "hint": "Укажите адрес сервера."}
 	if address.contains(" "):
-		return {"field": "address", "hint": "Адрес сервера не должен содержать пробелы."}
+		return {"field": "address", "hint": "Адрес без пробелов."}
 	var port_text := _port_edit.text.strip_edges()
 	var port := UiTexts.i(port_text, -1)
 	if not port_text.is_valid_int() or port < 1 or port > 65535:
-		return {"field": "port", "hint": "Порт — целое число от 1 до 65535 (по умолчанию 24500)."}
+		return {"field": "port", "hint": "Порт: 1–65535 (по умолчанию 24500)."}
 	var cleaned_name := _clean_name()
 	var name_problem := _name_error(cleaned_name)
 	if name_problem != "":
@@ -308,7 +308,7 @@ func _on_connect_pressed() -> void:
 		return
 	var result := _validate_form()
 	if UiTexts.s(result.get("field", "")) != "":
-		_show_banner("Проверьте данные для подключения", UiTexts.s(result.get("hint", "")), UiTheme.ORANGE)
+		_show_banner("Проверьте данные", UiTexts.s(result.get("hint", "")), UiTheme.ORANGE)
 		match UiTexts.s(result.get("field", "")):
 			"address":
 				_address_edit.grab_focus()

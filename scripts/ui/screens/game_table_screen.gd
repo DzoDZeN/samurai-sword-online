@@ -20,14 +20,20 @@ const SettingsDialog = preload("res://scripts/ui/components/settings_dialog.gd")
 
 const LOG_LIMIT := 40
 const HAND_LIMIT := 7
-# Card-play fly overlay (decorative only, never blocks input).
+# Card-play fly overlay and floating event effects (decorative only, never blocks input).
 const PLAY_ANIM_CARD_SIZE := Vector2(78, 112)
 const PLAY_ANIM_FLY_IN := 0.24
-const PLAY_ANIM_HOLD := 0.10
+const PLAY_ANIM_HOLD := 0.12
 const PLAY_ANIM_FLY_OUT := 0.26
 const PLAY_ANIM_STAGGER := 0.07
 const PLAY_ANIM_MAX := 4
 const PLAY_ANIM_EVENTS := ["card_played", "parry_played"]
+const FX_FLOAT_OFFSET := 0.26
+const FX_FLOAT_RISE := 44.0
+const FX_FLOAT_DURATION := 0.95
+const FX_FLOAT_MAX := 8
+const FX_FLASH_DURATION := 0.5
+const FX_CHILD_LIMIT := 48
 const MODE_IDLE := "idle"
 const MODE_TARGET := "target"
 const MODE_PENDING_CARD := "pending_card"
@@ -118,6 +124,7 @@ func setup(ui_ref: Variant, client_ref: Variant, args: Dictionary = {}) -> void:
 
 func on_game_updated(events: Array) -> void:
 	_play_card_animations(events)
+	_play_event_fx(events)
 	refresh_all()
 
 
@@ -126,7 +133,7 @@ func on_game_updated(events: Array) -> void:
 func _play_card_animations(events: Array) -> void:
 	if events.is_empty() or _fx_layer == null or not is_visible_in_tree():
 		return
-	if _fx_layer.get_child_count() >= PLAY_ANIM_MAX * 2:
+	if _fx_layer.get_child_count() >= FX_CHILD_LIMIT:
 		return
 	var queued := 0
 	for raw in events:
@@ -145,16 +152,28 @@ func _play_card_animations(events: Array) -> void:
 		if def_id == "":
 			continue
 		var actor_id := UiTexts.i(ev.get("player_id", -1), -1)
+		var target_id := UiTexts.i(ev.get("target_id", -1), -1) if ev_type == "card_played" else -1
 		var accent := UiTheme.GOLD_LIGHT if ev_type == "parry_played" else Color.TRANSPARENT
-		_spawn_play_card_anim(def_id, actor_id, accent, queued)
+		_spawn_play_card_anim(def_id, actor_id, accent, queued, target_id)
 		queued += 1
 
 
-func _spawn_play_card_anim(def_id: String, actor_id: int, accent: Color, order: int) -> void:
+func _spawn_play_card_anim(def_id: String, actor_id: int, accent: Color, order: int, target_id: int = -1) -> void:
 	var card := _make_play_anim_card(def_id, accent)
 	var origin_global := _actor_anchor_global(actor_id)
-	var focus_global := _focus_anchor_global()
-	var discard_global := _discard_card.get_global_rect().get_center() if _discard_card != null else focus_global
+	var center_global := _focus_anchor_global()
+	var card_type := UiTexts.card_type(def_id)
+	var self_property := target_id == actor_id and card_type == "property"
+	var focus_global := center_global
+	var end_global := _discard_card.get_global_rect().get_center() if _discard_card != null else center_global
+	if self_property:
+		# Properties stay in front of the owner: arc out and settle back on the seat.
+		focus_global = origin_global.lerp(center_global, 0.55)
+		end_global = origin_global
+	elif target_id >= 0 and target_id != actor_id:
+		var target_rect := _seat_rect_global(target_id)
+		if target_rect.size.x > 0.0:
+			focus_global = target_rect.get_center()
 	var screen_origin := get_global_rect().position
 	var half := PLAY_ANIM_CARD_SIZE * 0.5
 	card.position = origin_global - screen_origin - half
@@ -163,7 +182,7 @@ func _spawn_play_card_anim(def_id: String, actor_id: int, accent: Color, order: 
 	_fx_layer.add_child(card)
 
 	var focus_pos := focus_global - screen_origin - half
-	var end_pos := discard_global - screen_origin - half
+	var end_pos := end_global - screen_origin - half
 	var tilt := deg_to_rad(-4.0 if order % 2 == 0 else 4.0)
 	var delay := float(order) * PLAY_ANIM_STAGGER
 	var tween := card.create_tween()
@@ -174,11 +193,153 @@ func _spawn_play_card_anim(def_id: String, actor_id: int, accent: Color, order: 
 	tween.parallel().tween_property(card, "rotation", tilt, PLAY_ANIM_FLY_IN)
 	tween.parallel().tween_property(card, "modulate:a", 1.0, PLAY_ANIM_FLY_IN * 0.6)
 	tween.tween_interval(PLAY_ANIM_HOLD)
+	tween.tween_property(card, "scale", Vector2(1.07, 1.07), PLAY_ANIM_HOLD * 0.5)
+	tween.tween_property(card, "scale", Vector2.ONE, PLAY_ANIM_HOLD * 0.5)
 	tween.tween_property(card, "position", end_pos, PLAY_ANIM_FLY_OUT).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	tween.parallel().tween_property(card, "scale", Vector2(0.5, 0.5), PLAY_ANIM_FLY_OUT).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	tween.parallel().tween_property(card, "rotation", 0.0, PLAY_ANIM_FLY_OUT)
 	tween.parallel().tween_property(card, "modulate:a", 0.0, PLAY_ANIM_FLY_OUT).set_delay(PLAY_ANIM_FLY_OUT * 0.45)
 	tween.tween_callback(card.queue_free)
+
+	var land_delay := delay + PLAY_ANIM_FLY_IN + PLAY_ANIM_HOLD + PLAY_ANIM_FLY_OUT * 0.75
+	if self_property:
+		_spawn_seat_flash(actor_id, UiTheme.type_color("property"), land_delay - PLAY_ANIM_FLY_OUT * 0.5)
+	elif _discard_card != null:
+		var pulse_color := accent if accent.a > 0.0 else UiTheme.type_color(card_type)
+		_spawn_rect_flash(_discard_card.get_global_rect(), pulse_color, land_delay, 0.35)
+
+
+## Spawns floating impact labels and seat flashes (damage, healing, Honor, parry).
+func _play_event_fx(events: Array) -> void:
+	if events.is_empty() or _fx_layer == null or not is_visible_in_tree():
+		return
+	if _fx_layer.get_child_count() >= FX_CHILD_LIMIT:
+		return
+	var order := 0
+	var stacks: Dictionary = {}
+	for raw in events:
+		if order >= FX_FLOAT_MAX:
+			break
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var ev: Dictionary = raw
+		var ev_type := UiTexts.s(ev.get("type", ""))
+		match ev_type:
+			"attack_resolved":
+				var target_id := UiTexts.i(ev.get("target_id", -1), -1)
+				if target_id < 0:
+					continue
+				if UiTexts.b(ev.get("parried", false)):
+					_spawn_float_text("Парировано", UiTheme.GOLD_LIGHT, _actor_anchor_global(target_id), order, stacks, target_id)
+				else:
+					var lost := UiTexts.i(ev.get("rp_lost", 0))
+					if lost > 0:
+						_spawn_float_text("Стойкость −%d" % lost, UiTheme.RED_BRIGHT, _actor_anchor_global(target_id), order, stacks, target_id)
+						_spawn_seat_flash(target_id, UiTheme.RED_BRIGHT, FX_FLOAT_OFFSET)
+				order += 1
+			"wounds_dealt":
+				if UiTexts.s(ev.get("source_type", "")) == "weapon":
+					continue
+				var target_id := UiTexts.i(ev.get("target_id", -1), -1)
+				if target_id < 0:
+					continue
+				_spawn_float_text("Стойкость −1", UiTheme.RED_BRIGHT, _actor_anchor_global(target_id), order, stacks, target_id)
+				_spawn_seat_flash(target_id, UiTheme.RED_BRIGHT, FX_FLOAT_OFFSET)
+				order += 1
+			"healed", "recovered":
+				var healed := UiTexts.i(ev.get("amount", 0))
+				var player_id := UiTexts.i(ev.get("player_id", -1), -1)
+				if healed <= 0 or player_id < 0:
+					continue
+				_spawn_float_text("Стойкость +%d" % healed, UiTheme.GREEN, _actor_anchor_global(player_id), order, stacks, player_id)
+				_spawn_seat_flash(player_id, UiTheme.GREEN, FX_FLOAT_OFFSET)
+				order += 1
+			"honor_transferred":
+				var to_id := UiTexts.i(ev.get("to_id", -1), -1)
+				var amount := UiTexts.i(ev.get("amount", 0))
+				if to_id < 0 or amount <= 0:
+					continue
+				_spawn_float_text("Честь +%d" % amount, UiTheme.GOLD_LIGHT, _actor_anchor_global(to_id), order, stacks, to_id)
+				_spawn_seat_flash(to_id, UiTheme.GOLD_LIGHT, FX_FLOAT_OFFSET)
+				order += 1
+			"honor_lost":
+				var player_id := UiTexts.i(ev.get("player_id", -1), -1)
+				var amount := UiTexts.i(ev.get("amount", 0))
+				if player_id < 0 or amount <= 0:
+					continue
+				_spawn_float_text("Честь −%d" % amount, UiTheme.ORANGE, _actor_anchor_global(player_id), order, stacks, player_id)
+				_spawn_seat_flash(player_id, UiTheme.ORANGE, FX_FLOAT_OFFSET)
+				order += 1
+			"player_defeated":
+				var player_id := UiTexts.i(ev.get("player_id", -1), -1)
+				if player_id < 0:
+					continue
+				_spawn_float_text("Побеждён!", UiTheme.RED_BRIGHT, _actor_anchor_global(player_id), order, stacks, player_id)
+				_spawn_seat_flash(player_id, UiTheme.RED_BRIGHT, FX_FLOAT_OFFSET)
+				order += 1
+			"deck_reshuffled":
+				_spawn_float_text("Колода перемешана", UiTheme.ORANGE, _focus_anchor_global(), order, stacks, -999)
+				order += 1
+
+
+func _spawn_float_text(
+		text: String,
+		color: Color,
+		anchor_global: Vector2,
+		order: int,
+		stacks: Dictionary,
+		stack_key: int
+) -> void:
+	if text == "" or _fx_layer == null:
+		return
+	var stack := UiTexts.i(stacks.get(stack_key, 0))
+	stacks[stack_key] = stack + 1
+	var lbl := UiKit.label(text, 19, color, true, HORIZONTAL_ALIGNMENT_CENTER)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	lbl.add_theme_constant_override("outline_size", 4)
+	_fx_layer.add_child(lbl)
+	lbl.reset_size()
+	var side := -1.0 if stack % 2 == 0 else 1.0
+	var base := anchor_global - get_global_rect().position - lbl.size * 0.5
+	base += Vector2(side * 30.0, -26.0 - 22.0 * float(stack % 4))
+	lbl.position = base
+	lbl.pivot_offset = lbl.size * 0.5
+	lbl.scale = Vector2(0.75, 0.75)
+	lbl.modulate.a = 0.0
+	var delay := FX_FLOAT_OFFSET + 0.06 * float(order)
+	var tween := lbl.create_tween()
+	if delay > 0.0:
+		tween.tween_interval(delay)
+	tween.tween_property(lbl, "modulate:a", 1.0, 0.12)
+	tween.parallel().tween_property(lbl, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(lbl, "position:y", base.y - FX_FLOAT_RISE, FX_FLOAT_DURATION).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(lbl, "modulate:a", 0.0, FX_FLOAT_DURATION * 0.75).set_delay(FX_FLOAT_DURATION * 0.25)
+	tween.tween_callback(lbl.queue_free)
+
+
+func _spawn_seat_flash(player_id: int, color: Color, delay: float = 0.0) -> void:
+	if player_id < 0:
+		return
+	_spawn_rect_flash(_seat_rect_global(player_id), color, delay, FX_FLASH_DURATION)
+
+
+func _spawn_rect_flash(rect_global: Rect2, color: Color, delay: float, duration: float) -> void:
+	if _fx_layer == null or rect_global.size.x <= 0.0 or rect_global.size.y <= 0.0:
+		return
+	var frame := Panel.new()
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.position = rect_global.position - get_global_rect().position
+	frame.size = rect_global.size
+	frame.add_theme_stylebox_override("panel", UiTheme.flat(Color(color.r, color.g, color.b, 0.10), color, 3, 10, 0, 0))
+	frame.modulate.a = 0.0
+	_fx_layer.add_child(frame)
+	var tween := frame.create_tween()
+	if delay > 0.0:
+		tween.tween_interval(delay)
+	tween.tween_property(frame, "modulate:a", 1.0, 0.10)
+	tween.tween_property(frame, "modulate:a", 0.0, duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tween.tween_callback(frame.queue_free)
 
 
 func _make_play_anim_card(def_id: String, accent: Color) -> PanelContainer:
@@ -214,13 +375,21 @@ func _make_play_anim_card(def_id: String, accent: Color) -> PanelContainer:
 	return card
 
 
-func _actor_anchor_global(actor_id: int) -> Vector2:
-	if actor_id == _my_id and _own_seat != null:
-		return _own_seat.get_global_rect().get_center()
+func _seat_rect_global(player_id: int) -> Rect2:
+	if player_id == _my_id and _own_seat != null:
+		return _own_seat.get_global_rect()
 	if _opponents_box != null:
 		for child in _opponents_box.get_children():
-			if child is Control and int(child.get("player_id")) == actor_id:
-				return (child as Control).get_global_rect().get_center()
+			if child is Control and int(child.get("player_id")) == player_id:
+				return (child as Control).get_global_rect()
+	return Rect2()
+
+
+func _actor_anchor_global(actor_id: int) -> Vector2:
+	var seat_rect := _seat_rect_global(actor_id)
+	if seat_rect.size.x > 0.0:
+		return seat_rect.get_center()
+	if _opponents_box != null:
 		return _opponents_box.get_global_rect().get_center()
 	return get_global_rect().get_center()
 
@@ -1022,7 +1191,7 @@ func _refresh_top() -> void:
 		if typeof(top_ref) == TYPE_DICTIONARY:
 			var top_def := UiTexts.s((top_ref as Dictionary).get("def", ""))
 			if top_def != "":
-				discard_tip = "Верхняя карта сброса: «%s»" % UiTexts.card_name_ru(top_def)
+				discard_tip = "Верх сброса: «%s»" % UiTexts.card_name_ru(top_def)
 	_top_discard.tooltip_text = discard_tip
 
 	var online := _my_connected()
@@ -1157,7 +1326,7 @@ func _refresh_center() -> void:
 		if excess > 0:
 			_center_box.add_child(_make_banner(
 				"Фаза сброса",
-				"Сбросьте ещё %d %s — нажмите на карту в руке." % [excess, EventFormatter.plural(excess, "карту", "карты", "карт")],
+				"Сбросьте ещё %d %s (клик по карте)." % [excess, EventFormatter.plural(excess, "карту", "карты", "карт")],
 				UiTheme.ORANGE
 			))
 		else:
@@ -1219,17 +1388,17 @@ func _target_text() -> String:
 	var def_id := UiTexts.s(ref.get("def", ""))
 	var info := UiTexts.card(def_id)
 	if UiTexts.s(info.get("type", "")) == "weapon":
-		return "Нажмите на соперника. Сложность: %d, урон: %d. Esc — отмена." % [UiTexts.i(info.get("difficulty", 0)), UiTexts.i(info.get("damage", 0))]
+		return "Выберите соперника. Сложность: %d, урон: %d. Esc — отмена." % [UiTexts.i(info.get("difficulty", 0)), UiTexts.i(info.get("damage", 0))]
 	match def_id:
 		"breathing":
-			return "Нажмите на соперника: вы восстановите стойкость, он возьмёт карту."
+			return "Соперник возьмёт карту; вы восстановите стойкость."
 		"diversion":
-			return "Нажмите на соперника: заберёте случайную карту из его руки."
+			return "Заберёте случайную карту из руки соперника."
 		"geisha":
-			return "Нажмите на соперника: он сбросит свойство или случайную карту."
+			return "Соперник сбросит свойство или случайную карту."
 		"bushido":
-			return "Нажмите на игрока (можно себя), чтобы положить перед ним «Бусидо»."
-	return "Нажмите на игрока. Esc — отмена."
+			return "Выберите игрока (можно себя) — «Бусидо» ляжет перед ним."
+	return "Выберите игрока. Esc — отмена."
 
 
 func _refresh_hand() -> void:
@@ -1451,12 +1620,12 @@ func _explain_unplayable(def_id: String) -> void:
 	var text := "Эту карту сейчас нельзя сыграть."
 	var ctype := UiTexts.card_type(def_id)
 	if def_id == "parry":
-		text = "«Парирование» нельзя играть в свой ход — только в ответ на атаку или «Боевой клич»."
+		text = "«Парирование» — только в ответ на атаку или «Боевой клич»."
 	elif def_id == "bushido" and _bushido_in_play():
-		text = "«Бусидо» уже лежит в игре."
+		text = "«Бусидо» уже в игре."
 	elif ctype == "weapon":
 		if _weapons_depleted():
-			text = "Лимит атак оружием в этом ходу исчерпан (%d из %d)." % [ UiTexts.i(_you.get("weapons_played", 0)), UiTexts.i(_you.get("weapons_limit", 1)) ]
+			text = "Лимит атак оружием исчерпан (%d из %d)." % [ UiTexts.i(_you.get("weapons_played", 0)), UiTexts.i(_you.get("weapons_limit", 1)) ]
 		else:
 			var any_alive := false
 			for p in _players:
@@ -1464,11 +1633,11 @@ func _explain_unplayable(def_id: String) -> void:
 					any_alive = true
 					break
 			if not any_alive:
-				text = "Все соперники беззащитны — атаковать оружием некого."
+				text = "Все соперники беззащитны — атаковать некого."
 			else:
-				text = "Сложность оружия «%s» (макс. %d) недостаточна для доступных целей." % [ UiTexts.card_name_ru(def_id), UiTexts.i(UiTexts.card(def_id).get("difficulty", 0)) ]
+				text = "Сложность «%s» (макс. %d) мала для доступных целей." % [ UiTexts.card_name_ru(def_id), UiTexts.i(UiTexts.card(def_id).get("difficulty", 0)) ]
 	else:
-		text = "Для карты «%s» нет подходящих целей." % UiTexts.card_name_ru(def_id)
+		text = "Для «%s» нет подходящих целей." % UiTexts.card_name_ru(def_id)
 	ui.toast(text, "warn", 2.8)
 
 
@@ -1510,7 +1679,7 @@ func _open_geisha_choice(target_id: int, card_uid: int) -> void:
 	if UiTexts.i(target.get("hand_count", 0)) > 0:
 		options.append({
 			"text": "Случайная карта из руки",
-			"hint": "Какую именно — решит сервер.",
+			"hint": "Случайную карту выберет сервер.",
 			"value": {"mode": "hand"},
 		})
 	if options.is_empty():
@@ -1617,7 +1786,7 @@ func _on_menu_pressed() -> void:
 		return
 	ui.modal_confirm(
 		"Покинуть партию?",
-		"Вы вернётесь в главное меню. Партия прервётся для всех.",
+		"Партия прервётся для всех. Вы вернётесь в главное меню.",
 		"Покинуть",
 		_do_leave,
 		"Остаться"

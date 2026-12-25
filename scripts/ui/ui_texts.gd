@@ -73,18 +73,18 @@ const FACE_TEXTS := {
 	"naginata": "Атака оружием.",
 	"daikyu": "Атака оружием.",
 	"nodachi": "Атака оружием.",
-	"armor": "Атаки по вам сложнее на 1.",
-	"focus": "+1 атака оружием за ход.",
-	"fast_draw": "+1 ранение оружием.",
-	"bushido": "Проверка колоды в начале хода.",
-	"parry": "Ответ на атаку или Боевой клич.",
-	"battle_cry": "Парирование или 1 ранение.",
-	"breathing": "Вернуть стойкость; враг берёт 1.",
-	"jujutsu": "Сбросить Оружие или 1 ранение.",
-	"tea_ceremony": "Вы 3 карты, остальные по 1.",
-	"daimyo": "Взять 2 карты. В конце +1 честь.",
-	"diversion": "Случайная карта из чужой руки.",
-	"geisha": "Сбросить свойство или карту.",
+	"armor": "Атаки по вам\nсложнее на 1.",
+	"focus": "+1 атака оружием\nза ход.",
+	"fast_draw": "+1 ранение\nоружием.",
+	"bushido": "Проверка колоды\nв начале хода.",
+	"parry": "Ответ на атаку\nили Боевой клич.",
+	"battle_cry": "Парирование\nили 1 ранение.",
+	"breathing": "Вся стойкость;\nвраг берёт 1.",
+	"jujutsu": "Сбросить Оружие\nили 1 ранение.",
+	"tea_ceremony": "Вы 3 карты,\nостальные по 1.",
+	"daimyo": "Взять 2 карты.\nВ конце +1 честь.",
+	"diversion": "Случайная карта\nиз чужой руки.",
+	"geisha": "Сбросить свойство\nили карту.",
 }
 
 const SHORT_PROPERTY_NAMES := {
@@ -110,14 +110,14 @@ const FALLBACK_CHARACTERS := {
 }
 
 const JOIN_ERROR_HINTS := {
-	"PASSWORD_REQUIRED": "Введите пароль в поле «Пароль».",
-	"PASSWORD_INCORRECT": "Проверьте пароль: важен регистр.",
-	"GAME_IN_PROGRESS": "Если вы уже были в партии — переподключение вернёт ваше место.",
-	"NAME_TAKEN": "Выберите другое имя.",
-	"SERVER_FULL": "Подождите, пока кто-нибудь выйдет из лобби.",
-	"RATE_LIMITED": "Подождите около минуты.",
-	"RESUME_FAILED": "Войдите заново с тем же именем.",
-	"SERVER_SHUTTING_DOWN": "Попробуйте чуть позже.",
+	"PASSWORD_REQUIRED": "Введите пароль.",
+	"PASSWORD_INCORRECT": "Неверный пароль (важен регистр).",
+	"GAME_IN_PROGRESS": "Идёт партия — переподключение вернёт ваше место.",
+	"NAME_TAKEN": "Имя занято.",
+	"SERVER_FULL": "Сервер заполнен.",
+	"RATE_LIMITED": "Слишком часто. Подождите минуту.",
+	"RESUME_FAILED": "Войдите с тем же именем.",
+	"SERVER_SHUTTING_DOWN": "Сервер перезапускается. Попробуйте позже.",
 }
 
 
@@ -203,9 +203,10 @@ static func card_tooltip(def_id: String) -> String:
 	var lines: Array[String] = []
 	lines.append(s(info.get("name_ru", def_id)))
 	var card_type_id := s(info.get("type", "action"))
-	lines.append("Тип: %s" % type_name(card_type_id))
 	if card_type_id == "weapon":
-		lines.append("Макс. сложность: %d · Ранения: %d" % [i(info.get("difficulty", 0)), i(info.get("damage", 0))])
+		lines.append("Оружие · сложность %d · урон %d" % [i(info.get("difficulty", 0)), i(info.get("damage", 0))])
+	else:
+		lines.append(type_name(card_type_id))
 	var full_text := s(info.get("text_ru", ""))
 	var face := card_face_text(def_id)
 	if full_text != "" and full_text != face:
