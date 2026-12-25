@@ -296,6 +296,7 @@ Swordmaster, конец колоды), 3 игрока, защита от нек�
 New-Item -ItemType Directory -Force -Path export\client, export\server | Out-Null
 & $godot --headless --path . --export-release "Windows Client" "export/client/SamuraiSwordOnline.exe"
 & $godot --headless --path . --export-release "Linux Dedicated Server" "export/server/SamuraiSwordServer.x86_64"
+# Клиентский exe пересобирать после любых изменений кода/ресурсов клиента и обновлять zip рядом с ним.
 ```
 
 или `.\deployment\scripts\build_server.ps1` (только сервер). Клиентский пресет
