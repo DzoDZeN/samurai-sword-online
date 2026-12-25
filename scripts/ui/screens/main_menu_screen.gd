@@ -135,7 +135,8 @@ func _build() -> void:
 	left.add_child(UiKit.spacer(true, true))
 
 	var footer := UiKit.hbox(10)
-	var version_lbl := UiKit.label("Версия 0.2.0", 13, UiTheme.GOLD, true)
+	var version_text := UiTexts.s(ProjectSettings.get_setting("application/config/version", "0.0.0"), "0.0.0")
+	var version_lbl := UiKit.label("Версия %s" % version_text, 13, UiTheme.GOLD, true)
 	footer.add_child(version_lbl)
 	left.add_child(footer)
 

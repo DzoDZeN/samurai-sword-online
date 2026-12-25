@@ -297,6 +297,8 @@ New-Item -ItemType Directory -Force -Path export\client, export\server | Out-Nul
 & $godot --headless --path . --export-release "Windows Client" "export/client/SamuraiSwordOnline.exe"
 & $godot --headless --path . --export-release "Linux Dedicated Server" "export/server/SamuraiSwordServer.x86_64"
 # Клиентский exe пересобирать после любых изменений кода/ресурсов клиента и обновлять zip рядом с ним.
+# Версию поднимать в project.godot (application/config/version) и export_presets.cfg (file_version/product_version);
+# меню показывает версию из ProjectSettings автоматически.
 ```
 
 или `.\deployment\scripts\build_server.ps1` (только сервер). Клиентский пресет
