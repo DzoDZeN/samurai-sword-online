@@ -8,22 +8,7 @@ const UiKit = preload("res://scripts/ui/ui_kit.gd")
 const Backdrop = preload("res://scripts/ui/components/backdrop.gd")
 const SettingsDialog = preload("res://scripts/ui/components/settings_dialog.gd")
 const ReferenceContent = preload("res://scripts/ui/components/reference_content.gd")
-
-const RULES_TEXT := """Цель — больше всех очков чести (Победа Чести) или остаться последним со стойкостью больше нуля (Победа Мастера Меча). Играют 3–7 человек.
-
-Роли: Сёгун (открыт), Самураи, Ниндзя, Ронин. Сёгун и Самураи — одна команда, Ниндзя — вторая, Ронин играет за себя. Роли раскрываются в конце партии. Первым ходит Сёгун, далее — по часовой стрелке.
-
-Ход: Восстановление (при 0 стойкости — до значения персонажа) → Добор 2 карт → Игра карт → Сброс лишних карт до 7 в руке.
-• Оружие (красный угол): атака другого игрока, не более 1 за ход. Сложность — число мест между вами (беззащитные не считаются) плюс «Броня» цели. Цель может ответить «Парированием».
-• Действия (жёлтый угол): эффект сразу, затем карта в сброс.
-• Свойства (синий угол): остаются перед игроком и действуют постоянно.
-
-Беззащитный (0 стойкости или пустая рука): нельзя атаковать Оружием, «Боевым кличем» и «Дзюдзюцу»; не считается при подсчёте сложности.
-Обескровленный (0 стойкости) побеждён: отдаёт победителю 1 честь и восстанавливает стойкость в начале своего хода.
-Конец колоды: сброс перемешивается в новую колоду, каждый игрок теряет 1 честь.
-Партия сразу заканчивается, если у кого-то 0 чести (Победа Чести) или стойкость больше нуля осталась только у одного (Победа Мастера Меча).
-В конце партии честь умножается на множитель роли, бонус «Даймё» прибавляется без умножения (см. «Персонажи и множители»).
-Победа над союзником — штраф команде −3 (Смертельный удар)."""
+const RulesText = preload("res://scripts/ui/components/rules_text.gd")
 
 var ui = null
 var client = null
@@ -114,20 +99,25 @@ func _build() -> void:
 	_play_button.add_theme_stylebox_override("normal", UiTheme.flat(Color(0.48, 0.13, 0.10, 0.94), UiTheme.GOLD, 2, 10, 26, 10))
 	_play_button.add_theme_stylebox_override("hover", UiTheme.flat(UiTheme.RED, UiTheme.GOLD_LIGHT, 2, 10, 26, 10))
 	_play_button.add_theme_stylebox_override("pressed", UiTheme.flat(UiTheme.RED_DARK, UiTheme.GOLD, 2, 10, 26, 10))
+	_play_button.pressed.connect(_on_menu_card_sound)
 	_play_button.pressed.connect(_on_play_pressed)
 	buttons.add_child(_play_button)
 	var settings_btn := UiKit.button("Настройки", "NavButton", 340.0, 48.0)
+	settings_btn.pressed.connect(_on_menu_card_sound)
 	settings_btn.pressed.connect(_on_settings_pressed)
 	buttons.add_child(settings_btn)
 	var rules_btn := UiKit.button("Правила игры", "NavButton", 340.0, 48.0)
+	rules_btn.pressed.connect(_on_menu_card_sound)
 	rules_btn.pressed.connect(_on_rules_pressed)
 	buttons.add_child(rules_btn)
 	var reference_btn := UiKit.button("Персонажи и множители", "NavButton", 340.0, 48.0)
+	reference_btn.pressed.connect(_on_menu_card_sound)
 	reference_btn.pressed.connect(_on_reference_pressed)
 	buttons.add_child(reference_btn)
 	var quit_btn := UiKit.button("Выход", "NavButton", 340.0, 48.0)
 	quit_btn.add_theme_stylebox_override("normal", UiTheme.flat(Color(0.09, 0.07, 0.06, 0.82), Color(0.85, 0.66, 0.29, 0.3), 1, 10, 26, 10))
 	quit_btn.add_theme_stylebox_override("hover", UiTheme.flat(Color(0.3, 0.1, 0.09, 0.94), UiTheme.RED_BRIGHT, 2, 10, 26, 10))
+	quit_btn.pressed.connect(_on_menu_card_sound)
 	quit_btn.pressed.connect(_on_quit_pressed)
 	buttons.add_child(quit_btn)
 	left.add_child(buttons)
@@ -140,6 +130,7 @@ func _build() -> void:
 	version_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	footer.add_child(version_lbl)
 	var updates_btn := UiKit.button("Проверить обновления", "GhostButton", 0.0, 0.0)
+	updates_btn.pressed.connect(_on_menu_card_sound)
 	updates_btn.pressed.connect(_on_check_updates_pressed)
 	footer.add_child(updates_btn)
 	left.add_child(footer)
@@ -177,6 +168,11 @@ func _on_settings_preview(snd_name: String) -> void:
 		ui.call("play_ui_sound", snd_name)
 
 
+func _on_menu_card_sound() -> void:
+	if ui != null and ui.has_method("play_ui_sound"):
+		ui.call("play_ui_sound", "card_play")
+
+
 func _on_play_pressed() -> void:
 	if ui != null:
 		ui.show_screen("connection")
@@ -189,7 +185,7 @@ func _on_settings_pressed() -> void:
 
 func _on_rules_pressed() -> void:
 	if ui != null:
-		ui.modal_info("Правила игры", RULES_TEXT, "Понятно")
+		ui.modal_info("Правила игры", RulesText.RULES_TEXT, "Понятно")
 
 
 func _on_reference_pressed() -> void:

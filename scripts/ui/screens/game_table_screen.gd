@@ -17,6 +17,8 @@ const HandView = preload("res://scripts/ui/components/hand_view.gd")
 const GameView = preload("res://scripts/ui/game_view.gd")
 const EventFormatter = preload("res://scripts/ui/event_formatter.gd")
 const SettingsDialog = preload("res://scripts/ui/components/settings_dialog.gd")
+const RulesText = preload("res://scripts/ui/components/rules_text.gd")
+const ReferenceContent = preload("res://scripts/ui/components/reference_content.gd")
 
 const LOG_LIMIT := 40
 const HAND_LIMIT := 7
@@ -460,6 +462,21 @@ func _build_top_bar() -> void:
 	var row := UiKit.hbox(10)
 	row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	bar.add_child(row)
+
+	# Top-left quick references available during the match.
+	var rules_btn := UiKit.button("Правила", "SmallButton", 78.0, 30.0)
+	rules_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rules_btn.tooltip_text = "Правила игры"
+	rules_btn.pressed.connect(_on_rules_pressed)
+	row.add_child(rules_btn)
+
+	var reference_btn := UiKit.button("Персонажи", "SmallButton", 104.0, 30.0)
+	reference_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	reference_btn.tooltip_text = "Персонажи и множители"
+	reference_btn.pressed.connect(_on_reference_pressed)
+	row.add_child(reference_btn)
+
+	row.add_child(_vsep())
 
 	_top_turn = UiKit.label("Ход —", 16, UiTheme.GOLD_LIGHT, true)
 	_top_turn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1765,6 +1782,26 @@ func _on_ability_pressed() -> void:
 	_lock_revision = _revision
 	client.use_ability("nobunaga_draw")
 	refresh_all()
+
+
+func _on_rules_pressed() -> void:
+	_play_reference_sound()
+	if ui != null and ui.has_method("modal_info"):
+		ui.modal_info("Правила игры", RulesText.RULES_TEXT, "Понятно")
+
+
+func _on_reference_pressed() -> void:
+	_play_reference_sound()
+	if ui == null or not ui.has_method("modal_custom"):
+		return
+	ui.call("modal_custom", "Персонажи и множители", ReferenceContent.build(), [
+		{"text": "Понятно", "variation": "PrimaryButton", "value": "ok", "role": "cancel", "default": true},
+	], Callable(), 860.0)
+
+
+func _play_reference_sound() -> void:
+	if ui != null and ui.has_method("play_ui_sound"):
+		ui.call("play_ui_sound", "card_play")
 
 
 func _on_sound_pressed() -> void:
