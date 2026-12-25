@@ -78,6 +78,7 @@ docs/**                      — документация
 - Нет секретов, отладочных `print` в горячем коде UI, закомментированных блоков.
 - **Всегда пересобирать клиентский exe** после изменений в клиентском коде/ресурсах (даже если менялись только скрипты или UI): `export/client/SamuraiSwordOnline.exe` + `export/client/SamuraiSwordOnline-windows-x64.zip`. При изменении серверной части — также `export/server` (`build_server.ps1`).
 - **Всегда поднимать версию игры при изменениях**: `project.godot` → `application/config/version` (UI читает её оттуда) и `export_presets.cfg` → `application/file_version` / `application/product_version`. Новые возможности/заметные изменения — минорная (0.3.0 → 0.4.0), исправления — патч (0.3.0 → 0.3.1).
+- **Публиковать GitHub Release после изменения версии**: внутриигровое автообновление сверяет `application/config/version` с `releases/latest` и скачивает ассет `SamuraiSwordOnline.exe`. После пересборки exe + zip и пуша выполните `python tools/publish_release.py --notes "..."` (создаёт/обновляет релиз `v<version>` с exe и zip). Без релиза новая версия не будет предложена игрокам.
 
 ## 6. Быстрые команды
 
@@ -88,4 +89,5 @@ $godot = "D:\tools\godot-4.8-stable\Godot_v4.8-stable_win64_console.exe"
 & $godot --headless --path . --import
 & $godot --headless --path . --script res://tests/unit/run_unit_tests.gd
 python tools/run_network_tests.py
+python tools/publish_release.py --notes "Что нового"
 ```

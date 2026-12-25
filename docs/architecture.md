@@ -35,14 +35,14 @@
 - **Net** (autoload `res://scripts/network/network_manager.gd`) — тонкая обёртка транспорта: `ENetMultiplayerPeer` + `SceneMultiplayer`, два RPC-метода (`_c2s`, `_s2c`), конверты протокола, счётчики `event_id`/`sequence_id`/`request_id`.
 - **Boot** (`scenes/app/boot.tscn`, `scripts/app/app_manager.gd`) — единственная main scene. В `_ready()` выбирает режим:
   - сервер: аргумент `--server` (в `OS.get_cmdline_args()` / `OS.get_cmdline_user_args()`) **или** feature-тег `dedicated_server` (экспортированная серверная сборка) → загружает `scenes/server/server_main.tscn`;
-  - иначе: клиент → создаёт дочерние узлы `Client` (`scripts/client/client_controller.gd`) и `UI` (`scripts/ui/ui_manager.gd`).
+  - иначе: клиент → создаёт дочерние узлы `Client` (`scripts/client/client_controller.gd`), `Updater` (`scripts/app/update_manager.gd`) и `UI` (`scripts/ui/ui_manager.gd`).
 - Autoload-синглтоны: `Settings` (локальные настройки клиента, `user://settings.cfg`) и `Net`. Оба безопасны для серверного экспорта (UI-скрипты в серверную сборку не входят).
 
 ## 2. Режимы запуска
 
 | Режим | Команда (разработка) | Main scene | Примечание |
 |---|---|---|---|
-| Клиент | `godot --path .` | `res://scenes/app/boot.tscn` | создаёт `Client` + `UI` |
+| Клиент | `godot --path .` | `res://scenes/app/boot.tscn` | создаёт `Client` + `Updater` + `UI` |
 | Сервер (разработка) | `godot --headless --path . -- --server --port=24500` | `res://scenes/app/boot.tscn` | `Boot` загружает `server_main.tscn` |
 | Сервер (экспорт) | `./samurai-sword-server.x86_64` | `res://scenes/app/boot.tscn` | feature `dedicated_server` → серверный режим |
 | Клиент (экспорт) | `SamuraiSwordOnline.exe` | `res://scenes/app/boot.tscn` | feature `dedicated_server` отсутствует |
@@ -216,13 +216,15 @@ static func get_pending_options(state, player_id: int) -> Array
 
 | Файл | Ответственность |
 |---|---|
-| `scripts/app/app_manager.gd` | Boot: выбор режима (сервер/клиент), создание `ServerSession` или `Client` + `UI`. |
+| `scripts/app/app_manager.gd` | Boot: выбор режима (сервер/клиент), создание `ServerSession` или `Client` + `Updater` + `UI`. |
+| `scripts/app/update_manager.gd` | Внутриигровое автообновление (только экспортированный Windows-клиент, не headless/редактор): запрос `releases/latest` GitHub, сравнение semver с `application/config/version`, выбор ассета `SamuraiSwordOnline.exe`, скачивание в `user://updates/`, проверка размера/заголовка `MZ`, установка скрытым PowerShell-хелпером после выхода процесса (замена exe и перезапуск). Сигналы `check_finished`, `download_progress`, `download_finished`. |
 | `scripts/network/network_protocol.gd` | Константы протокола, типы сообщений, коды ошибок, сборка/валидация конвертов, валидация имени, лимиты. |
 | `scripts/network/enet_transport.gd` | Низкоуровневая обёртка ENet: `host(port, max_clients)`, `join(host, port)`, `close()`, `disconnect_peer(id)`, настройка `SceneMultiplayer` (создаёт собственный `SceneMultiplayer`, отключает relay `set_server_relay_enabled(false)`, назначает его `tree.set_multiplayer(mp, ^"/root")`). `CHANNEL_COUNT = 8` передаётся явно в `ENetMultiplayerPeer.create_server(port, max_clients, CHANNEL_COUNT)` / `create_client(host, port, CHANNEL_COUNT)`; RPC используют каналы 0 (`_c2s`) и 1 (`_s2c`). |
 | `scripts/network/network_manager.gd` | Autoload `Net`. RPC-точки `_c2s`/`_s2c`, проверка размера/формата конверта, счётчики `event_id`/`sequence_id`/`request_id`, сигналы: `peer_connected(peer_id)`, `peer_disconnected(peer_id)`, `envelope_received_from_peer(peer_id, envelope)`, `connected_to_server`, `connection_failed`, `server_disconnected`, `envelope_received(envelope)`; методы `host_server`, `connect_to_server`, `close`, `disconnect_peer`, `send_to_server(type, payload, session_id, expected_revision)`, `send_to_peer(peer_id, type, payload, state_revision)`. |
 | `scripts/network/connection_manager.gd` | Клиентский конечный автомат подключения: `IDLE → CONNECTING → JOINING → JOINED`; таймауты; формирование `JOIN_REQUEST` (имя, пароль, resume); сигналы `join_accepted(payload)`, `join_rejected(code, message)`, `connection_lost(reason)`. |
 | `scripts/client/client_controller.gd` | Узел `Client` (создаётся Boot). Хранит `session_id`, `player_id`, `resume_token`, `lobby`, `replica` (`ClientGameReplica`), `result`, состояние (`screen_state`). Публичные методы для UI и сигналы — см. §5.1. |
 | `scripts/client/client_game_replica.gd` | Локальная копия последнего `PlayerGameView` + журнал публичных событий + `result`. Только чтение; никаких изменений авторитетного состояния. Хелперы для UI (рука, игроки, `pending`, допустимые цели для подсказок). |
+| `scripts/ui/ui_manager.gd` | Корень UI: тема, экраны, тосты, модалки; для автообновления — авто-проверка при показе меню, ручная проверка из меню, модалки «Доступно обновление», прогресс/отмена загрузки и ошибка со ссылкой на страницу релиза; после загрузки вызывает `Updater.apply_downloaded_update()` и завершает процесс. |
 
 ### 5.1. Контракт `Client` (ClientController) для UI
 
@@ -333,7 +335,7 @@ var last_join_params: Dictionary # address, port, player_name, password (для 
 
 | Уровень | Расположение | Что проверяет | Запуск |
 |---|---|---|---|
-| Unit | `tests/unit/` (11 наборов) | правила GameCore, каталог карт, персонажи, ходы, победа, автопередача хода, случайные разыгровки, стресс-тесты | `tools/run_unit_tests.ps1` или `godot --headless --path . --script res://tests/unit/run_unit_tests.gd` |
+| Unit | `tests/unit/` (12 наборов) | правила GameCore, каталог карт, персонажи, ходы, победа, автопередача хода, случайные разыгровки, стресс-тесты, автообновление | `tools/run_unit_tests.ps1` или `godot --headless --path . --script res://tests/unit/run_unit_tests.gd` |
 | Network E2E | `tests/network/` (`run_network_tests.py`, `e2e_harness.py`, `bot_client.gd`) — 14 сценариев | реальный headless-сервер + headless-боты: JOIN (имя/пароль/рейт-лимит/таймаут), лобби, лимиты конвертов, отклонения действий, LEAVE в игре, полный матч и реванш, disconnect/resume, таймаут resume, потеря сервера, матч на 3 игроков | `python tools/run_network_tests.py` |
 | Integration | `tests/integration/run_integration_tests.py` — 4 сценария | один сервер и ≥2 отдельных клиентских процесса: лобби → старт → приватность и консистентность view, синхронизация хода (атака → `pending` → отказ → `END_TURN`), отключение и resume в полной партии, полный матч → `NOT_OWNER` → реванш → второй матч | `python tools/run_integration_tests.py` |
 | UI mock smoke | `tools/run_all_tests.py` (шаг `ui`), `tools/ui_preview.py` | все экраны и состояния (`menu`, `connection`, `lobby`, `table`, `pending` c `parry`/`battle_cry`/`jujutsu`/`bushido`/`ieyasu_draw`, `result`) в headless-режиме без ошибок и утечек | `python tools/run_all_tests.py --only=ui` |

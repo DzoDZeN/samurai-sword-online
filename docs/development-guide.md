@@ -215,7 +215,7 @@ python tools/run_all_tests.py --list
 
 | Шаг | Что делает | Ориентир по времени | Сводка |
 |---|---|---|---|
-| `unit` | `godot --headless --path . --script res://tests/unit/run_unit_tests.gd` (11 наборов) | ~1 с | `UNIT TESTS: 11 suites, 51570 checks, 0 failures, ...` |
+| `unit` | `godot --headless --path . --script res://tests/unit/run_unit_tests.gd` (12 наборов) | ~1 с | `UNIT TESTS: 12 suites, 51609 checks, 0 failures, ...` |
 | `network` | `tests/network/run_network_tests.py`: реальный headless-сервер + headless-боты, 14 сценариев | ~1–2 мин | `NETWORK TESTS: 14/14 passed, ...` |
 | `integration` | `tests/integration/run_integration_tests.py`: 1 сервер + ≥2 отдельных клиентских процесса, 4 сценария | ~11 с | `INTEGRATION TESTS: 4/4 passed, ...` |
 | `ui` | 14 headless-прогонов mock-экранов (см. §5) | ~14 с | `UI MOCK SMOKE: 14/14 screens passed` |
@@ -271,13 +271,15 @@ python tools/run_all_tests.py --only=ui
 
 ### 6.4. Что проверяют unit-тесты
 
-`tests/unit/test_*.gd` (10 файлов): `test_setup`, `test_turn_flow`,
+`tests/unit/test_*.gd` (11 файлов): `test_setup`, `test_turn_flow`,
 `test_weapons`, `test_properties_bushido`, `test_characters`, `test_actions`,
 `test_victory`, `test_card_catalog`, `test_engine_robustness`,
-`test_random_playouts`. Покрыты: раздача/роли/персонажи, ход и фазы,
+`test_random_playouts`, `test_updater`. Покрыты: раздача/роли/персонажи, ход и фазы,
 парирование и модификаторы урона, все карты и персонажи, победы (Honor,
 Swordmaster, конец колоды), 3 игрока, защита от некорректных действий,
-случайные разыгровки и стресс-тесты. 60 000+ проверок за ~0.7 с.
+случайные разыгровки и стресс-тесты, а также автообновление (сравнение версий,
+разбор релиза GitHub, проверка скачанного exe, команда установки).
+50 000+ проверок за ~0.7 с.
 
 При изменении правил сначала обновите `docs/game-rules.md` (с пометкой `[И]`,
 если правило не из официальных), затем `scripts/game/**` и unit-тест.
@@ -306,6 +308,36 @@ New-Item -ItemType Directory -Force -Path export\client, export\server | Out-Nul
 передачи друзьям достаточно одного этого файла (`.console.exe` нужен только
 для чтения консольного вывода при отладке). Серверный пресет использует
 `embed_pck=false` — PCK лежит рядом с бинарником.
+
+После пересборки клиента упакуйте zip рядом с exe:
+
+```powershell
+Compress-Archive -Path export\client\SamuraiSwordOnline.exe -DestinationPath export\client\SamuraiSwordOnline-windows-x64.zip -Force
+```
+
+### 7.1. Автообновление и публикация релиза
+
+Экспортированный Windows-клиент при запуске (через ~1.2 с после показа меню)
+и по кнопке «Проверить обновления» запрашивает
+`https://api.github.com/repos/DzoDZeN/samurai-sword-online/releases/latest`,
+сравнивает `tag_name` с `application/config/version` и при наличии более новой
+версии предлагает обновиться. После согласия скачивает ассет
+`SamuraiSwordOnline.exe` в `user://updates/`, проверяет размер и заголовок `MZ`,
+запускает скрытый PowerShell-хелпер, который после выхода игры заменяет exe и
+перезапускает его. В редакторе, headless- и серверной сборках апдейтер отключён.
+
+Чтобы новая версия стала доступна игрокам, опубликуйте GitHub Release с тегом
+`v<version>` и ассетами `SamuraiSwordOnline.exe` (обязательно) и
+`SamuraiSwordOnline-windows-x64.zip` (желательно):
+
+```powershell
+python tools/publish_release.py --notes "Что нового в версии"
+# токен: env GITHUB_TOKEN / GH_TOKEN или git credential fill (github.com)
+# --dry-run — только показать план; --repo owner/name — другой репозиторий
+```
+
+Скрипт использует только stdlib Python, создаёт релиз или обновляет описание
+существующего, перезаливает ассеты с теми же именами и не печатает токен.
 
 Проверка:
 

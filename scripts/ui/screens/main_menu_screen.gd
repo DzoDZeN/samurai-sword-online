@@ -137,7 +137,11 @@ func _build() -> void:
 	var footer := UiKit.hbox(10)
 	var version_text := UiTexts.s(ProjectSettings.get_setting("application/config/version", "0.0.0"), "0.0.0")
 	var version_lbl := UiKit.label("Версия %s" % version_text, 13, UiTheme.GOLD, true)
+	version_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	footer.add_child(version_lbl)
+	var updates_btn := UiKit.button("Проверить обновления", "GhostButton", 0.0, 0.0)
+	updates_btn.pressed.connect(_on_check_updates_pressed)
+	footer.add_child(updates_btn)
 	left.add_child(footer)
 
 	# --- Right column: emblem ---
@@ -194,6 +198,11 @@ func _on_reference_pressed() -> void:
 	ui.call("modal_custom", "Персонажи и множители", ReferenceContent.build(), [
 		{"text": "Понятно", "variation": "PrimaryButton", "value": "ok", "role": "cancel", "default": true},
 	], Callable(), 860.0)
+
+
+func _on_check_updates_pressed() -> void:
+	if ui != null and ui.has_method("check_for_updates_manual"):
+		ui.call("check_for_updates_manual")
 
 
 func _on_quit_pressed() -> void:

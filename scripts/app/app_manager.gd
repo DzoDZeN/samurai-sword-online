@@ -5,6 +5,7 @@ extends Node
 
 const SERVER_SCENE_PATH := "res://scenes/server/server_main.tscn"
 const CLIENT_SCRIPT_PATH := "res://scripts/client/client_controller.gd"
+const UPDATE_MANAGER_PATH := "res://scripts/app/update_manager.gd"
 const UI_SCRIPT_PATH := "res://scripts/ui/ui_manager.gd"
 
 
@@ -48,6 +49,11 @@ func _boot_client() -> void:
 	var client: Node = client_script.new()
 	client.name = "Client"
 	add_child(client)
+	if ResourceLoader.exists(UPDATE_MANAGER_PATH):
+		var updater_script: Script = load(UPDATE_MANAGER_PATH)
+		var updater: Node = updater_script.new()
+		updater.name = "Updater"
+		add_child(updater)
 	var ui_script: Script = load(UI_SCRIPT_PATH)
 	var ui: Node = ui_script.new()
 	ui.name = "UI"

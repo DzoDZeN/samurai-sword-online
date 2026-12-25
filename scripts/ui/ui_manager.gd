@@ -9,6 +9,7 @@ extends Control
 
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const UiTexts = preload("res://scripts/ui/ui_texts.gd")
+const UiKit = preload("res://scripts/ui/ui_kit.gd")
 const ToastHost = preload("res://scripts/ui/toast_host.gd")
 const ModalHost = preload("res://scripts/ui/modal_host.gd")
 const SfxManager = preload("res://scripts/ui/sfx_manager.gd")
@@ -28,6 +29,8 @@ const MOCK_WARMUP_FRAMES := 12
 const MOCK_SHOT_EXTRA_FRAMES := 4
 const ATTACK_EFFECTS := ["battle_cry", "jujutsu"]
 const MAX_BATCH_SFX := 3
+const AUTO_UPDATE_DELAY := 1.2
+const RELEASES_PAGE_URL := "https://github.com/DzoDZeN/samurai-sword-online/releases/latest"
 
 var _client = null
 var _mock_mode := false
@@ -51,6 +54,13 @@ var _mock_shot_done := false
 var _mock_quit_frame := -1
 var _frames := 0
 var _quitting := false
+var _updater: Node = null
+var _pending_update_info: Dictionary = {}
+var _auto_update_scheduled := false
+var _update_downloading := false
+var _update_cancel_requested := false
+var _update_progress_label: Label = null
+var _update_progress_bar: ProgressBar = null
 
 
 func _ready() -> void:
@@ -122,6 +132,11 @@ func _setup_real() -> void:
 		push_error("UIManager: Client node not found next to UI.")
 		return
 	_connect_client_signals()
+	_updater = get_node_or_null("../Updater")
+	if _updater != null:
+		_updater.connect("check_finished", Callable(self, "_on_update_check_finished"))
+		_updater.connect("download_progress", Callable(self, "_on_update_download_progress"))
+		_updater.connect("download_finished", Callable(self, "_on_update_download_finished"))
 
 
 func _setup_mock() -> void:
@@ -184,6 +199,7 @@ func _start_initial_screen() -> void:
 			call_deferred("_apply_mock_error_state")
 		return
 	_show_screen("menu", {})
+	_schedule_auto_update_check()
 
 
 func _apply_mock_error_state() -> void:
@@ -299,6 +315,10 @@ func _show_screen(screen_name: String, args: Dictionary = {}) -> void:
 		screen.call("setup", self, _client, args)
 	if screen.has_method("on_shown"):
 		screen.call("on_shown")
+	if key == "menu" and not _pending_update_info.is_empty() and not _update_downloading:
+		var info := _pending_update_info
+		_pending_update_info = {}
+		call_deferred("_show_update_prompt", info)
 
 
 # =============================================================================
@@ -431,6 +451,179 @@ func _on_notice(text: String, kind: String) -> void:
 	if toast_kind != "info" and toast_kind != "success" and toast_kind != "warn" and toast_kind != "error":
 		toast_kind = "info"
 	toast(text, toast_kind, 4.0)
+
+
+# =============================================================================
+# In-game updates (GitHub Releases)
+# =============================================================================
+
+## Called by the main menu "Проверить обновления" button.
+func check_for_updates_manual() -> void:
+	if _updater == null:
+		toast("Проверка обновлений доступна только в установленной версии игры.", "info")
+		return
+	if _update_downloading:
+		return
+	_updater.call("request_check", true)
+
+
+func _schedule_auto_update_check() -> void:
+	if _updater == null or _auto_update_scheduled:
+		return
+	if not bool(_updater.call("is_supported")):
+		return
+	_auto_update_scheduled = true
+	var timer := get_tree().create_timer(AUTO_UPDATE_DELAY)
+	timer.timeout.connect(_on_auto_update_timer)
+
+
+func _on_auto_update_timer() -> void:
+	if _updater == null or _update_downloading:
+		return
+	_updater.call("request_check", false)
+
+
+func _on_update_check_finished(status: String, info: Dictionary, manual: bool) -> void:
+	match status:
+		"busy":
+			if manual:
+				toast("Проверка обновлений уже идёт.", "info")
+		"unsupported":
+			if manual:
+				toast("Проверка обновлений доступна только в установленной версии игры.", "info")
+		"error":
+			if manual:
+				var msg := UiTexts.s(info.get("error", ""))
+				if msg == "":
+					msg = "Не удалось проверить обновления."
+				toast(msg, "warn")
+		"up_to_date":
+			if manual:
+				toast("Установлена последняя версия.", "info")
+		"available":
+			if not manual and _current_name != "menu":
+				_pending_update_info = info.duplicate()
+				return
+			_show_update_prompt(info)
+
+
+func _show_update_prompt(info: Dictionary) -> void:
+	_pending_update_info = info.duplicate()
+	var latest := UiTexts.s(info.get("latest_version", "?"), "?")
+	var current := UiTexts.s(info.get("current_version", ""), "")
+	var text := "Доступна версия %s (у вас %s)." % [latest, current]
+	var size_bytes := UiTexts.i(info.get("asset_size", 0))
+	if size_bytes > 0:
+		text += " Размер: %.0f МБ." % (float(size_bytes) / 1048576.0)
+	var content := UiKit.vbox(10)
+	content.add_child(UiKit.wrap_label(text, 16, UiTheme.CREAM))
+	content.add_child(UiKit.wrap_label("Игра скачает обновление, перезапустится и продолжит работу.", 13, UiTheme.CREAM_DIM))
+	modal_custom("Доступно обновление", content, [
+		{"text": "Позже", "variation": "", "value": "later", "role": "cancel"},
+		{"text": "Обновить", "variation": "PrimaryButton", "value": "update", "default": true},
+	], Callable(self, "_on_update_prompt_result"), 500.0)
+
+
+func _on_update_prompt_result(value: Variant) -> void:
+	if str(value) != "update":
+		_pending_update_info = {}
+		return
+	var info := _pending_update_info
+	if info.is_empty() or _updater == null:
+		return
+	if UiTexts.s(info.get("download_url", "")) == "":
+		_show_update_error("В релизе нет файла обновления.")
+		return
+	_update_downloading = true
+	_update_cancel_requested = false
+	_open_update_progress()
+	_updater.call("request_download", info)
+
+
+func _open_update_progress() -> void:
+	var content := UiKit.vbox(10)
+	_update_progress_label = UiKit.wrap_label("Загрузка обновления… 0%", 15, UiTheme.CREAM)
+	content.add_child(_update_progress_label)
+	_update_progress_bar = ProgressBar.new()
+	_update_progress_bar.min_value = 0.0
+	_update_progress_bar.max_value = 100.0
+	_update_progress_bar.value = 0.0
+	_update_progress_bar.show_percentage = false
+	_update_progress_bar.custom_minimum_size = Vector2(0, 18)
+	_update_progress_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_update_progress_bar.add_theme_stylebox_override("background", UiTheme.flat(UiTheme.PANEL_BG, UiTheme.PANEL_BORDER, 1, 8))
+	_update_progress_bar.add_theme_stylebox_override("fill", UiTheme.flat(UiTheme.GOLD, UiTheme.GOLD_LIGHT, 0, 8))
+	content.add_child(_update_progress_bar)
+	modal_custom("Обновление игры", content, [
+		{"text": "Отмена", "variation": "", "value": "cancel_update", "role": "cancel"},
+	], Callable(self, "_on_update_progress_result"), 500.0)
+
+
+func _on_update_progress_result(value: Variant) -> void:
+	if str(value) != "cancel_update" or not _update_downloading:
+		return
+	_update_cancel_requested = true
+	_update_progress_label = null
+	_update_progress_bar = null
+	if _updater != null:
+		_updater.call("cancel_download")
+
+
+func _on_update_download_progress(received: int, total: int) -> void:
+	if not _update_downloading:
+		return
+	var pct := 0.0
+	if total > 0:
+		pct = clampf(float(received) * 100.0 / float(total), 0.0, 100.0)
+	if _update_progress_bar != null and is_instance_valid(_update_progress_bar):
+		_update_progress_bar.value = pct
+	if _update_progress_label != null and is_instance_valid(_update_progress_label):
+		_update_progress_label.text = "Загрузка обновления… %d%%" % int(round(pct))
+
+
+func _on_update_download_finished(ok: bool, message: String) -> void:
+	if not _update_downloading:
+		return
+	_update_downloading = false
+	var canceled := _update_cancel_requested
+	_update_cancel_requested = false
+	_update_progress_label = null
+	_update_progress_bar = null
+	if not ok:
+		if canceled:
+			toast("Обновление отменено.", "info")
+			return
+		close_modal()
+		_show_update_error(message if message != "" else "Не удалось скачать обновление.")
+		return
+	close_modal()
+	toast("Установка обновления…", "info", 2.0)
+	await get_tree().create_timer(0.6).timeout
+	if _updater == null:
+		return
+	var err := UiTexts.s(_updater.call("apply_downloaded_update"))
+	if err != "":
+		_show_update_error(err)
+		return
+	get_tree().quit()
+
+
+func _show_update_error(message: String) -> void:
+	var text := message.strip_edges()
+	if text == "":
+		text = "Не удалось установить обновление."
+	var content := UiKit.vbox(10)
+	content.add_child(UiKit.wrap_label(text, 15, UiTheme.CREAM))
+	content.add_child(UiKit.wrap_label("Можно скачать новую версию вручную на странице релиза.", 13, UiTheme.CREAM_DIM))
+	modal_custom("Обновление не установлено", content, [
+		{"text": "Закрыть", "variation": "", "value": "close", "role": "cancel"},
+		{"text": "Открыть страницу", "variation": "PrimaryButton", "value": "open", "default": true},
+	], Callable(self, "_on_update_error_result"), 520.0)
+
+
+func _on_update_error_result(value: Variant) -> void:
+	if str(value) == "open":
+		OS.shell_open(RELEASES_PAGE_URL)
 
 
 # =============================================================================

@@ -89,7 +89,7 @@ python tools/run_integration_tests.py --list # 4 интеграционных с
 .\tools\run_all_tests.ps1                  # то же в PowerShell
 ```
 
-Ожидаемые сводки: `UNIT TESTS: 11 suites, ... 0 failures`, `NETWORK TESTS: 14/14 passed`,
+Ожидаемые сводки: `UNIT TESTS: 12 suites, ... 0 failures`, `NETWORK TESTS: 14/14 passed`,
 `INTEGRATION TESTS: 4/4 passed`, `UI MOCK SMOKE: 14/14 screens passed`.
 
 Предпросмотр UI без сервера:
@@ -123,6 +123,21 @@ python tools/generate_sound_effects.py  # 14 WAV-эффектов в assets/audi
 Клиент `export/client/SamuraiSwordOnline.exe` самодостаточен (PCK встроен):
 его можно передать друзьям одним файлом. Для удобства передачи рядом можно
 упаковать его в zip (`Compress-Archive`).
+
+**Автообновление.** Клиент при запуске (и по кнопке «Проверить обновления» в
+меню) сверяет свою версию с последним GitHub Release и после согласия
+пользователя скачивает новый `SamuraiSwordOnline.exe`, заменяет им себя и
+перезапускается. Чтобы выложить новую версию, поднимите версию в
+`project.godot`/`export_presets.cfg`, пересоберите exe + zip и опубликуйте
+релиз:
+
+```powershell
+python tools/publish_release.py --notes "Что нового"
+```
+
+Токен берётся из `GITHUB_TOKEN`/`GH_TOKEN` или `git credential fill`
+(`github.com`); `--dry-run` показывает план без публикации. Подробности —
+[`docs/development-guide.md`](docs/development-guide.md) §7.1.
 
 Установка на VPS (Ubuntu/Debian, systemd, root):
 
