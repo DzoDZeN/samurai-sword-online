@@ -128,6 +128,12 @@ func request_rematch() -> void:
 	Net.send_to_server(NetworkProtocol.C2S_REMATCH_REQUEST, {}, session_id, 0)
 
 
+func request_kick_all() -> void:
+	if not _can_send():
+		return
+	Net.send_to_server(NetworkProtocol.C2S_KICK_ALL, {}, session_id, 0)
+
+
 func request_state() -> void:
 	if not _can_send() or session_state == SESSION_NONE:
 		return
@@ -311,14 +317,28 @@ func _on_lobby_updated(payload: Dictionary) -> void:
 func _on_player_left(payload: Dictionary) -> void:
 	var player_name := str(payload.get("name", "Игрок"))
 	var reason := str(payload.get("reason", "left"))
+	var pid := int(payload.get("player_id", 0))
+	if player_id > 0 and pid == player_id:
+		if reason == "kicked":
+			_handle_self_kicked()
+		return
 	var text := "%s покинул комнату." % player_name
 	if reason == "disconnected":
 		text = "%s отключился." % player_name
 	elif reason == "kicked":
 		text = "%s исключён из комнаты." % player_name
-	if player_id > 0 and int(payload.get("player_id", 0)) == player_id:
-		return
 	notice.emit(text, "info")
+
+
+func _handle_self_kicked() -> void:
+	var msg := "Вас исключили из лобби."
+	_leaving = false
+	clear_resume()
+	if _conn != null:
+		_conn.disconnect_local()
+	_reset_session_views()
+	connection_state_changed.emit("disconnected", msg)
+	disconnected.emit("kicked", msg)
 
 
 func _on_player_disconnected(payload: Dictionary) -> void:

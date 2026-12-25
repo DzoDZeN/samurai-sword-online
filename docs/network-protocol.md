@@ -65,6 +65,7 @@
 | `RESPOND` | `{action: {type:"respond", decision:"...", card_uid?:int}}` | Ожидается ваш ответ (см. `pending`) | то же |
 | `REQUEST_GAME_STATE` | `{}` | В любой момент после входа | `GAME_STATE` (только отправителю) |
 | `REMATCH_REQUEST` | `{}` | Состояние FINISHED, запрос владельца | `SESSION_RESET` всем |
+| `KICK_ALL` | `{}` | Владелец лобби, состояние LOBBY | `PLAYER_LEFT {reason:"kicked"}` исключённым и владельцу, `LOBBY_UPDATED` владельцу; исключённым — разрыв после `KICK_DELAY_SECONDS` |
 | `LEAVE_SESSION` | `{}` | В любой момент | `PLAYER_LEFT` остальным, разрыв; в игре — `GAME_ABORTED` |
 
 > `SELECT_TARGET` из первоначального списка команд не выделен в отдельный тип: цель передаётся в `PLAY_CARD.payload.action.target_id` (атомарность: действие с целью — один запрос).
@@ -77,7 +78,7 @@
 | `JOIN_REJECTED` | `{code:String, message:String}` | Отклонённому (после чего сервер разрывает соединение) |
 | `LOBBY_UPDATED` | `{lobby: LobbyView}` | Всем в лобби |
 | `PLAYER_JOINED` | `{player: {player_id, name, seat}, lobby_revision:int}` | Всем в лобби (кроме вошедшего — он получил `JOIN_ACCEPTED`) |
-| `PLAYER_LEFT` | `{player_id:int, name:String, reason:"left"\|"disconnected"\|"kicked"}` | Остальным |
+| `PLAYER_LEFT` | `{player_id:int, name:String, reason:"left"\|"disconnected"\|"kicked"}` | Остальным (при `KICK_ALL` — также владельцу о каждом исключённом и исключённому о себе) |
 | `PLAYER_DISCONNECTED` | `{player_id:int, name:String, reconnect_deadline_ms:int}` | Всем в игре |
 | `PLAYER_CONNECTED` | `{player_id:int, name:String}` | Всем в игре |
 | `GAME_STARTED` | `{view: PlayerGameView, events: [Event]}` | Каждому — персональный view |
@@ -283,6 +284,7 @@
 - **IN_GAME / FINISHED: сервер недоступен** → у клиентов срабатывает `server_disconnected`; UI показывает ошибку и возвращается на экран подключения. Resume-токен в памяти сохраняется, чтобы можно было переподключиться, если сервер жив (например, кратковременный обрыв сети).
 - **FINISHED**: отключение удаляет участника из реестра (как в лобби); владелец переназначается; если участников не осталось — сессия сбрасывается в пустое лобби.
 - **REMATCH_REQUEST** (только владелец, состояние FINISHED): результат очищается, `ready` сбрасываются, состояние → LOBBY, всем `SESSION_RESET {lobby, reason:"rematch"}`.
+- **KICK_ALL** (только владелец, состояние LOBBY): все остальные участники удаляются из реестра (их таймеры переподключения отменяются, resume-токены аннулируются), seat'ы оставшихся сжимаются (`compact_seats`), `lobby_revision` увеличивается на 1. Каждому исключённому и владельцу отправляется `PLAYER_LEFT {player_id, name, reason:"kicked"}`, затем владельцу — `LOBBY_UPDATED`. Исключённым соединение разрывается через `KICK_DELAY_SECONDS` (0.5 с), чтобы reliable-сообщение `PLAYER_LEFT` успело дойти. Клиент, получивший `PLAYER_LEFT` о себе с `reason:"kicked"`, очищает resume-токен, сбрасывает локальные view и показывает экран подключения с сообщением «Вас исключили из лобби.». Запрос не от владельца / не в LOBBY отклоняется через `ACTION_REJECTED` (`NOT_OWNER` / `NOT_IN_LOBBY`). Если владелец в лобби один, запрос — no-op: владельцу отправляется `LOBBY_UPDATED` без изменения `lobby_revision`.
 
 ## 9. Безопасность и ограничения MVP
 

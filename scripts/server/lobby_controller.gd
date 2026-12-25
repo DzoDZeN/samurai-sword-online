@@ -59,6 +59,18 @@ func can_start(player_id: int) -> Dictionary:
 	return {"ok": true, "code": "", "message": ""}
 
 
+## Checks whether player_id may remove all other players from the lobby.
+## Returns {ok: bool, code: String, message: String}.
+func can_kick_all(player_id: int) -> Dictionary:
+	if _session.state != NetworkProtocol.LOBBY_STATE_LOBBY:
+		return _fail(NetworkProtocol.ERR_NOT_IN_LOBBY, "Исключить всех можно только в лобби.")
+	if not _registry.has_player(player_id):
+		return _fail(NetworkProtocol.ERR_NOT_IN_SESSION)
+	if not _registry.is_owner(player_id):
+		return _fail(NetworkProtocol.ERR_NOT_OWNER)
+	return {"ok": true, "code": "", "message": ""}
+
+
 ## Personal LobbyView for viewer_id (docs/network-protocol.md §5.1).
 func build_lobby_view(viewer_id: int) -> Dictionary:
 	var owner_id: int = _registry.get_owner_id()

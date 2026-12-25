@@ -201,6 +201,28 @@ func reject_join(peer_id: int, code: String, message: String) -> void:
 	create_timer(maxf(NetworkProtocol.KICK_DELAY_SECONDS, 0.01), _kick_if_kicked.bind(peer_id))
 
 
+## Marks peer kicked and disconnects it after KICK_DELAY_SECONDS so queued
+## reliable messages (e.g. PLAYER_LEFT reason "kicked") are delivered first.
+func kick_peer_delayed(peer_id: int) -> void:
+	if peer_id <= 0:
+		return
+	var peer: Variant = _peers.get(peer_id, null)
+	if peer == null:
+		peer = {
+			"ip": _get_remote_ip(peer_id),
+			"connected_at_ms": Time.get_ticks_msec(),
+			"joined": false,
+			"violations": 0,
+			"player_id": 0,
+			"kicked": false,
+		}
+		_peers[peer_id] = peer
+	if bool(peer["kicked"]):
+		return
+	peer["kicked"] = true
+	create_timer(maxf(NetworkProtocol.KICK_DELAY_SECONDS, 0.01), _kick_if_kicked.bind(peer_id))
+
+
 ## Immediately disconnects a peer (left session / replaced by a new resume connection).
 func kick_peer(peer_id: int) -> void:
 	if peer_id <= 0:

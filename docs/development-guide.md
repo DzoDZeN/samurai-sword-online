@@ -216,7 +216,7 @@ python tools/run_all_tests.py --list
 | Шаг | Что делает | Ориентир по времени | Сводка |
 |---|---|---|---|
 | `unit` | `godot --headless --path . --script res://tests/unit/run_unit_tests.gd` (12 наборов) | ~1 с | `UNIT TESTS: 12 suites, 51609 checks, 0 failures, ...` |
-| `network` | `tests/network/run_network_tests.py`: реальный headless-сервер + headless-боты, 14 сценариев | ~1–2 мин | `NETWORK TESTS: 14/14 passed, ...` |
+| `network` | `tests/network/run_network_tests.py`: реальный headless-сервер + headless-боты, 15 сценариев | ~1–2 мин | `NETWORK TESTS: 15/15 passed, ...` |
 | `integration` | `tests/integration/run_integration_tests.py`: 1 сервер + ≥2 отдельных клиентских процесса, 4 сценария | ~11 с | `INTEGRATION TESTS: 4/4 passed, ...` |
 | `ui` | 14 headless-прогонов mock-экранов (см. §5) | ~14 с | `UI MOCK SMOKE: 14/14 screens passed` |
 
@@ -230,7 +230,7 @@ python tools/run_all_tests.py --list
 .\tools\run_unit_tests.ps1
 & $godot --headless --path . --script res://tests/unit/run_unit_tests.gd
 
-# Network E2E (14 сценариев; фильтр по подстроке имени, список)
+# Network E2E (15 сценариев; фильтр по подстроке имени, список)
 python tools/run_network_tests.py --list
 python tools/run_network_tests.py --only=resume
 
@@ -246,7 +246,8 @@ python tools/run_all_tests.py --only=ui
 `room_full_and_game_in_progress`, `join_rate_limit`,
 `join_timeout_and_unjoined_violations`, `malformed_and_oversized_envelopes`,
 `game_protocol_rejections`, `leave_in_game_aborts`, `full_match_and_rematch`,
-`disconnect_and_resume`, `resume_timeout`, `server_loss`, `full_match_3p`.
+`disconnect_and_resume`, `resume_timeout`, `server_loss`, `full_match_3p`,
+`kick_all_lobby`.
 
 Сценарии integration: `lobby_start_views`, `turn_actions_sync`,
 `disconnect_resume_full_match`, `full_match_rematch_second_match`.

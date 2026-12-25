@@ -369,6 +369,10 @@ def rematch() -> dict:
     return {"cmd": "rematch"}
 
 
+def kick_all() -> dict:
+    return {"cmd": "kick_all"}
+
+
 def request_state() -> dict:
     return {"cmd": "request_state"}
 

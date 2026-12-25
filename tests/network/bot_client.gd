@@ -388,6 +388,8 @@ func _run_plan() -> void:
 				_client.request_start_game()
 			"rematch":
 				_client.request_rematch()
+			"kick_all":
+				_client.request_kick_all()
 			"request_state":
 				_client.request_state()
 			"wait_state":

@@ -21,6 +21,8 @@ var _you_name: Label = null
 var _you_seat: Label = null
 var _you_status: Label = null
 var _ready_btn: Button = null
+var _kick_panel: Control = null
+var _kick_all_btn: Button = null
 var _start_btn: Button = null
 var _start_hint: Label = null
 var _rematch_btn: Button = null
@@ -152,6 +154,18 @@ func _build() -> void:
 	_ready_btn = UiKit.button("Не готов", "PrimaryButton", 0.0, 44.0)
 	_ready_btn.pressed.connect(_on_ready_pressed)
 	ready_box.add_child(_ready_btn)
+
+	# Owner-only lobby management.
+	var kick_panel := UiKit.panel(14, 12, Color("1a1412"), UiTheme.PANEL_BORDER, 1, true)
+	_kick_panel = kick_panel
+	side.add_child(kick_panel)
+	var kick_box := UiKit.vbox(8)
+	kick_panel.add_child(kick_box)
+	kick_box.add_child(UiKit.label("Управление лобби", 13, UiTheme.GOLD, true))
+	_kick_all_btn = UiKit.button("Исключить всех", "DangerButton", 0.0, 42.0)
+	_kick_all_btn.pressed.connect(_on_kick_all_pressed)
+	kick_box.add_child(_kick_all_btn)
+	kick_box.add_child(UiKit.wrap_label("Все остальные игроки будут удалены из лобби и отключены от сервера.", 12, UiTheme.CREAM_DIM))
 
 	# Start / rematch controls.
 	var start_panel := UiKit.panel(14, 12, Color("1a1412"), UiTheme.PANEL_BORDER, 1, true)
@@ -287,6 +301,9 @@ func _apply_lobby() -> void:
 			_ready_btn.remove_theme_font_override("font")
 			_ready_btn.remove_theme_font_size_override("font_size")
 
+	# Owner-only "kick everyone" control.
+	_kick_panel.visible = state == "lobby" and you_owner and players.size() > 1
+
 	# Start / rematch controls.
 	_start_btn.visible = state == "lobby"
 	_start_hint.visible = state == "lobby"
@@ -411,6 +428,23 @@ func _on_rematch_pressed() -> void:
 	if client == null:
 		return
 	client.request_rematch()
+
+
+func _on_kick_all_pressed() -> void:
+	if ui == null or client == null:
+		return
+	ui.modal_confirm(
+		"Исключить всех из лобби?",
+		"Все остальные игроки будут удалены из лобби и отключены от сервера. Вы останетесь единственным игроком в комнате.",
+		"Исключить всех",
+		_do_kick_all,
+		"Отмена"
+	)
+
+
+func _do_kick_all() -> void:
+	if client != null:
+		client.request_kick_all()
 
 
 func _on_refresh_pressed() -> void:

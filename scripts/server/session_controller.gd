@@ -236,6 +236,8 @@ func handle_message(peer_id: int, request: Dictionary) -> void:
 			_handle_request_game_state(pid)
 		NetworkProtocol.C2S_REMATCH_REQUEST:
 			_handle_rematch(pid, rid)
+		NetworkProtocol.C2S_KICK_ALL:
+			_handle_kick_all(pid, rid)
 		NetworkProtocol.C2S_LEAVE_SESSION:
 			_handle_leave(pid, entry)
 		_:
@@ -328,6 +330,49 @@ func _handle_rematch(pid: int, rid: int) -> void:
 		send_action_rejected(pid, rid, NetworkProtocol.ERR_NOT_OWNER, "")
 		return
 	_do_rematch()
+
+
+func _handle_kick_all(pid: int, rid: int) -> void:
+	var check: Dictionary = lobby.can_kick_all(pid)
+	if not bool(check.get("ok", false)):
+		send_action_rejected(pid, rid, str(check.get("code", NetworkProtocol.ERR_NOT_OWNER)), str(check.get("message", "")))
+		return
+	var kicked: Array = []
+	for entry in registry.get_entries_in_seat_order():
+		var other_id := int(entry["player_id"])
+		if other_id == pid:
+			continue
+		_cancel_removal(other_id)
+		var removed: Dictionary = registry.remove_player(other_id)
+		if removed.is_empty():
+			continue
+		kicked.append({
+			"player_id": other_id,
+			"name": str(removed.get("name", "")),
+			"peer_id": int(removed.get("peer_id", 0)),
+		})
+	var owner_peer := int(registry.get_entry(pid).get("peer_id", 0))
+	if kicked.is_empty():
+		_log("Владелец запросил исключение всех, но в лобби никого нет (player_id=%d)" % pid)
+		_send(owner_peer, NetworkProtocol.S2C_LOBBY_UPDATED, {"lobby": lobby.build_lobby_view(pid)}, lobby_revision)
+		return
+	registry.compact_seats()
+	lobby_revision += 1
+	for k in kicked:
+		var payload := {
+			"player_id": int(k["player_id"]),
+			"name": str(k["name"]),
+			"reason": "kicked",
+		}
+		_send(int(k["peer_id"]), NetworkProtocol.S2C_PLAYER_LEFT, payload, lobby_revision)
+		_send(owner_peer, NetworkProtocol.S2C_PLAYER_LEFT, payload, lobby_revision)
+	_send(owner_peer, NetworkProtocol.S2C_LOBBY_UPDATED, {"lobby": lobby.build_lobby_view(pid)}, lobby_revision)
+	for k in kicked:
+		_session.kick_peer_delayed(int(k["peer_id"]))
+	var names: Array = []
+	for k in kicked:
+		names.append(str(k["name"]))
+	_log("Владелец исключил всех из лобби: player_id=%d, исключено=%d (%s)" % [pid, kicked.size(), ", ".join(names)])
 
 
 func _do_rematch() -> void:

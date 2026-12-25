@@ -51,6 +51,7 @@ var _uid: int = 700
 var _request_seq: int = 0
 var _lobby_ready: Dictionary = {}
 var _lobby_connected: Dictionary = {}
+var _lobby_ids: Array = []
 var _opponent_tick_scheduled: bool = false
 
 
@@ -111,6 +112,7 @@ func _reset_all() -> void:
 	_events = []
 	_lobby_ready = {}
 	_lobby_connected = {}
+	_lobby_ids = []
 	_revision = 16
 	_uid = 700
 	_request_seq = 0
@@ -177,6 +179,24 @@ func request_rematch() -> void:
 		return
 	_lobby_ready = {1: false, 2: false, 3: false, 4: false}
 	call_deferred("_mock_rematch_reset")
+
+
+func request_kick_all() -> void:
+	if session_state != SESSION_LOBBY:
+		_reject("NOT_IN_LOBBY", "Исключить всех можно только в лобби.")
+		return
+	if not _is_owner():
+		_reject("NOT_OWNER", "Это действие может выполнить только владелец лобби.")
+		return
+	if _lobby_ids.size() <= 1:
+		call_deferred("_defer_lobby", lobby)
+		return
+	_lobby_ids = [LOCAL_ID]
+	_lobby_ready = {LOCAL_ID: bool(_lobby_ready.get(LOCAL_ID, false))}
+	_lobby_connected = {LOCAL_ID: true}
+	_revision += 1
+	lobby = _lobby_view("lobby")
+	call_deferred("_defer_lobby", lobby)
 
 
 func request_state() -> void:
@@ -505,6 +525,7 @@ func _mock_rematch_reset() -> void:
 	_events = []
 	result = {}
 	replica.clear()
+	_lobby_ids = SEATS.duplicate()
 	lobby = _lobby_view("lobby")
 	session_reset.emit()
 	lobby_changed.emit(lobby)
@@ -785,6 +806,7 @@ func _make_player(pid: int, seat: int, role: String, team: String, stars: int, c
 
 
 func _build_lobby_state(state_name: String) -> void:
+	_lobby_ids = SEATS.duplicate()
 	_lobby_ready = {1: false, 2: true, 3: true, 4: false}
 	_lobby_connected = {1: true, 2: true, 3: true, 4: true}
 	if state_name == "ready" or state_name == "all_ready" or state_name == "start":
@@ -799,8 +821,9 @@ func _lobby_view(state_override: String = "") -> Dictionary:
 	var state := state_override if state_override != "" else SESSION_LOBBY
 	var players_out: Array = []
 	var all_ready := true
-	for i in SEATS.size():
-		var pid := int(SEATS[i])
+	var ids: Array = _lobby_ids if not _lobby_ids.is_empty() else SEATS
+	for i in ids.size():
+		var pid := int(ids[i])
 		var ready := bool(_lobby_ready.get(pid, false))
 		if not ready:
 			all_ready = false

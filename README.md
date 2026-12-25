@@ -84,12 +84,12 @@ $godot = "D:\tools\godot-4.8-stable\Godot_v4.8-stable_win64_console.exe"
 python tools/run_all_tests.py              # unit + network + integration + ui (все шаги)
 python tools/run_all_tests.py --only=unit  # только unit (~1 с)
 python tools/run_all_tests.py --only=ui    # headless-проверка всех mock-экранов
-python tools/run_network_tests.py --list   # 14 сетевых сценариев
+python tools/run_network_tests.py --list   # 15 сетевых сценариев
 python tools/run_integration_tests.py --list # 4 интеграционных сценария
 .\tools\run_all_tests.ps1                  # то же в PowerShell
 ```
 
-Ожидаемые сводки: `UNIT TESTS: 12 suites, ... 0 failures`, `NETWORK TESTS: 14/14 passed`,
+Ожидаемые сводки: `UNIT TESTS: 12 suites, ... 0 failures`, `NETWORK TESTS: 15/15 passed`,
 `INTEGRATION TESTS: 4/4 passed`, `UI MOCK SMOKE: 14/14 screens passed`.
 
 Предпросмотр UI без сервера:

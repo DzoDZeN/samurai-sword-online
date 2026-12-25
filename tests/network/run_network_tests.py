@@ -973,6 +973,174 @@ def test_full_match_3p():
 
 
 # ---------------------------------------------------------------------------
+# 15. Owner KICK_ALL: non-owner reject, kick all, cleanup, rejoin, in-game reject
+# ---------------------------------------------------------------------------
+
+
+def test_kick_all_lobby():
+    with H.Scenario("kick_all", join_rate_max=50, seed=11) as sc:
+        alice_steps = [
+            H.wait_event("lobby", where={"count": 1}, timeout=10),
+            H.mark("joined"),
+            H.wait_event("lobby", where={"count": 3}, timeout=20),
+            H.mark("full"),
+            H.wait_gate(sc, "kick_all"),
+            H.kick_all(),
+            H.wait_state(timeout=10, session_state="lobby", lobby_count=1, lobby_owner_id=1),
+            H.mark("alone"),
+            H.kick_all(),
+            H.sleep(0.4),
+            H.mark("alone_noop"),
+            H.wait_state(timeout=15, lobby_count=2, lobby_player_ids=[1, 4]),
+            H.mark("bob_back"),
+            H.wait_state(timeout=15, lobby_count=3, lobby_player_ids=[1, 4, 5]),
+            H.mark("carol_back"),
+            H.set_ready(True),
+            H.wait_state(timeout=15, lobby_can_start=True, lobby_ready_count=3, lobby_count=3),
+            H.mark("ready_all"),
+            H.wait_gate(sc, "start"),
+            H.start_game(),
+            H.wait_event("game_started", timeout=15),
+            H.mark("started"),
+            H.wait_gate(sc, "in_game_kick"),
+            H.kick_all(),
+            H.wait_event("action_rejected", where={"code": "NOT_IN_LOBBY"}, timeout=10),
+            H.mark("in_game_rejected"),
+        ]
+        alice = sc.bot("alice", alice_steps, player_name="Alice")
+        sc.wait_marker(alice, "joined", timeout=15)
+
+        bob_steps = [
+            H.wait_event("lobby", where={"count": 2}, timeout=10),
+            H.mark("joined"),
+            H.wait_gate(sc, "bob_not_owner"),
+            H.kick_all(),
+            H.wait_event("action_rejected", where={"code": "NOT_OWNER"}, timeout=10),
+            H.mark("not_owner"),
+            H.wait_gate(sc, "kick_all"),
+            H.wait_event("disconnected", where={"reason": "kicked"}, timeout=15),
+            H.mark("kicked"),
+            H.wait_gate(sc, "bob_rejoin"),
+            H.connect("Bob"),
+            H.wait_state(timeout=15, session_state="lobby", lobby_count=2, player_id=4, has_resume_token=True),
+            H.mark("rejoined"),
+            H.set_ready(True),
+            H.wait_gate(sc, "start"),
+            H.wait_event("game_started", timeout=15),
+            H.mark("started"),
+        ]
+        bob = sc.bot("bob", bob_steps, player_name="Bob")
+        sc.wait_marker(bob, "joined", timeout=15)
+        sc.gate("bob_not_owner")
+        sc.wait_marker(bob, "not_owner", timeout=10)
+
+        carol_steps = [
+            H.wait_event("lobby", where={"count": 3}, timeout=10),
+            H.mark("joined"),
+            H.wait_gate(sc, "kick_all"),
+            H.wait_event("disconnected", where={"reason": "kicked"}, timeout=15),
+            H.mark("kicked"),
+            H.wait_gate(sc, "carol_rejoin"),
+            H.connect("Carol"),
+            H.wait_state(timeout=15, session_state="lobby", lobby_count=3, player_id=5, has_resume_token=True),
+            H.mark("rejoined"),
+            H.set_ready(True),
+            H.wait_gate(sc, "start"),
+            H.wait_event("game_started", timeout=15),
+            H.mark("started"),
+        ]
+        carol = sc.bot("carol", carol_steps, player_name="Carol")
+        sc.wait_marker(carol, "joined", timeout=15)
+        sc.wait_marker(alice, "full", timeout=20)
+
+        sc.gate("kick_all")
+        sc.wait_marker(alice, "alone", timeout=15)
+        sc.wait_marker(bob, "kicked", timeout=15)
+        sc.wait_marker(carol, "kicked", timeout=15)
+        # Let the owner's no-op KICK_ALL finish before anyone rejoins.
+        sc.wait_marker(alice, "alone_noop", timeout=15)
+
+        sc.gate("bob_rejoin")
+        sc.wait_marker(bob, "rejoined", timeout=15)
+        sc.wait_marker(alice, "bob_back", timeout=15)
+        sc.gate("carol_rejoin")
+        sc.wait_marker(carol, "rejoined", timeout=15)
+        sc.wait_marker(alice, "carol_back", timeout=15)
+
+        sc.wait_marker(alice, "ready_all", timeout=20)
+        sc.gate("start")
+        for key in ("alice", "bob", "carol"):
+            sc.wait_marker(sc.bots[key], "started", timeout=20)
+        sc.gate("in_game_kick")
+        sc.wait_marker(alice, "in_game_rejected", timeout=10)
+        s = sc.finish(timeout=40)
+
+        H.eq(H.codes(s["alice"]), ["NOT_IN_LOBBY"], "alice reject codes")
+        H.eq(H.codes(s["bob"]), ["NOT_OWNER"], "bob reject codes")
+        H.eq(H.codes(s["carol"]), [], "carol reject codes")
+
+        # Each kicked client gets its own PLAYER_LEFT reason="kicked" and cleans up.
+        bob_left = H.env_payloads(s["bob"], "PLAYER_LEFT")
+        H.eq(len(bob_left), 1, "bob PLAYER_LEFT count")
+        H.eq(int(bob_left[0].get("player_id", 0)), 2, "bob PLAYER_LEFT player_id")
+        H.eq(str(bob_left[0].get("reason", "")), "kicked", "bob PLAYER_LEFT reason")
+        carol_left = H.env_payloads(s["carol"], "PLAYER_LEFT")
+        H.eq(len(carol_left), 1, "carol PLAYER_LEFT count")
+        H.eq(int(carol_left[0].get("player_id", 0)), 3, "carol PLAYER_LEFT player_id")
+        H.eq(str(carol_left[0].get("reason", "")), "kicked", "carol PLAYER_LEFT reason")
+        for key in ("bob", "carol"):
+            kicked = H.mark_data(s[key], "kicked")
+            H.eq(kicked["session_state"], "none", f"{key} session_state after kick")
+            H.eq(kicked["player_id"], 0, f"{key} player_id after kick")
+            H.eq(kicked["session_id"], "", f"{key} session_id after kick")
+            H.eq(kicked["has_resume_token"], False, f"{key} resume token cleared after kick")
+            H.eq(kicked["lobby"], {}, f"{key} lobby cleared after kick")
+            H.eq(kicked["view"], {}, f"{key} view cleared after kick")
+            H.eq(kicked["disconnected_count"], 1, f"{key} disconnected count after kick")
+            H.eq(kicked["last_envelope"].get("type"), "PLAYER_LEFT", f"{key} last envelope before kick")
+            cc_disc = [e for e in H.ev(s[key], "cc_state") if e.get("state") == "disconnected"]
+            H.expect(len(cc_disc) >= 1, f"{key} no disconnected cc_state")
+            H.eq(cc_disc[-1].get("message"), "Вас исключили из лобби.", f"{key} kick message")
+
+        # Owner sees both kicked players and remains alone.
+        alice_left = H.env_payloads(s["alice"], "PLAYER_LEFT")
+        H.eq(
+            [(int(p.get("player_id", 0)), str(p.get("reason", ""))) for p in alice_left],
+            [(2, "kicked"), (3, "kicked")],
+            "owner PLAYER_LEFT events",
+        )
+        alone = H.mark_data(s["alice"], "alone")
+        H.eq(alone["session_state"], "lobby", "owner session_state alone")
+        H.eq(alone["lobby"].get("owner_id"), 1, "owner id after kick all")
+        H.eq([int(p["player_id"]) for p in alone["lobby"].get("players", [])], [1], "owner remains alone")
+        # No-op when alone still resends LOBBY_UPDATED.
+        alone_noop = H.mark_data(s["alice"], "alone_noop")
+        H.eq(alone_noop["envelopes_count"], alone["envelopes_count"] + 1, "no-op kick_all resends one LOBBY_UPDATED")
+        H.eq(alone_noop["last_envelope"].get("type"), "LOBBY_UPDATED", "no-op kick_all last envelope")
+        H.eq(len(alone_noop["lobby"].get("players", [])), 1, "owner still alone after no-op")
+
+        # Kicked players rejoin as fresh players with compacted seats.
+        bob_back = H.mark_data(s["bob"], "rejoined")
+        H.eq(bob_back["player_id"], 4, "bob fresh player_id after kick")
+        H.eq(bob_back["session_state"], "lobby", "bob session_state after rejoin")
+        H.eq(bob_back["has_resume_token"], True, "bob resumed token after fresh join")
+        H.eq([int(p["player_id"]) for p in bob_back["lobby"].get("players", [])], [1, 4], "lobby players after bob rejoin")
+        H.eq([int(p["seat"]) for p in bob_back["lobby"].get("players", [])], [0, 1], "seats compacted after kick all")
+        alice_bob_back = H.mark_data(s["alice"], "bob_back")
+        H.eq(alice_bob_back["lobby"].get("owner_id"), 1, "owner keeps ownership after bob rejoin")
+        carol_back = H.mark_data(s["carol"], "rejoined")
+        H.eq(carol_back["player_id"], 5, "carol fresh player_id after kick")
+        H.eq([int(p["player_id"]) for p in carol_back["lobby"].get("players", [])], [1, 4, 5], "lobby players after carol rejoin")
+        H.eq([int(p["seat"]) for p in carol_back["lobby"].get("players", [])], [0, 1, 2], "seats after carol rejoin")
+
+        for key in ("alice", "bob", "carol"):
+            H.assert_seq_contiguous(s[key])
+            H.expect(not s[key]["privacy_violations"], f"{key} privacy violations: {s[key]['privacy_violations']}")
+        H.expect(sc.server.has_log("Владелец исключил всех из лобби"), "server did not log kick_all")
+        H.expect(sc.server.has_log("Игрок вошёл: Bob"), "server did not log Bob rejoin")
+
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -992,6 +1160,7 @@ TESTS = [
     ("resume_timeout", test_resume_timeout),
     ("server_loss", test_server_loss),
     ("full_match_3p", test_full_match_3p),
+    ("kick_all_lobby", test_kick_all_lobby),
 ]
 
 
